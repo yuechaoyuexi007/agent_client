@@ -31,8 +31,6 @@ func NewOpenaiCli() *OpenaiCli {
 }
 
 func (q *OpenaiCli) Chat(ctx context.Context, messages []LLMMessage, temp float64) (res *LLMResponse, err error) {
-    code := new(int)
-    *code = 0
     chatMessages := LLMMessagesToOpenAIChatCompletionMessages(messages)
     resp, err := q.client.CreateChatCompletion(ctx, openai.ChatCompletionRequest{
         Model:       q.model,
@@ -40,11 +38,9 @@ func (q *OpenaiCli) Chat(ctx context.Context, messages []LLMMessage, temp float6
         Messages:    chatMessages,
     })
     if err != nil {
-        fmt.Errorf("Qwen7B.Chat error:%s", err.Error())
-        return nil, err
+        return nil, fmt.Errorf("Qwen7B.Chat error: %w", err)
     }
-    if resp.Choices == nil || len(resp.Choices) == 0 {
-        *code = -1
+    if len(resp.Choices) == 0 {
         return &LLMResponse{
             Code:       -1,
             FinishFlag: true,
@@ -132,7 +128,7 @@ func (q *OpenaiCli) ChatWithPrompt(ctx context.Context, promptId string, promptP
     if err != nil {
         return nil, err
     }
-    if resp.Choices == nil || len(resp.Choices) == 0 {
+    if len(resp.Choices) == 0 {
         *code = 1
         return &LLMResponse{
             Code:       1,
@@ -496,11 +492,14 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
     }
 
     // 调用工具
+    fmt.Printf("[DEBUG] 调用工具: %s, 参数: %+v\n", toolCall.Function.Name, arguments)
     result, _, err := targetSession.CallTool(ctx, toolCall.Function.Name, arguments)
     if err != nil {
         fmt.Printf("tool execution failed, err: %v", err)
         return "", fmt.Errorf("tool execution failed: %w", err)
     }
+
+    fmt.Printf("[DEBUG] 工具调用返回: %+v\n", result)
 
     // 处理结果 - 将所有内容拼接为字符串
     if len(result.Content) > 0 {

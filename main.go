@@ -48,7 +48,7 @@ func main() {
     messages := []LLMMessage{
         {
             Role:    openai.ChatMessageRoleUser,
-            Content: "一个月有几天",
+            Content: "2和3的有幸运数字是多少",
         },
     }
 
@@ -92,7 +92,7 @@ func main() {
     }()
 
     // 等待一段时间让流式响应完成
-    time.Sleep(5 * time.Second)
+    time.Sleep(10 * time.Second)
 
     // 演示其他功能
     fmt.Println("\n\n=== 演示普通聊天 ===")

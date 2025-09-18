@@ -60,11 +60,12 @@ type Session struct {
     cancel    context.CancelFunc
     Chan      chan *LoggingMessageParams
     connected bool
-    
+    sessionID string  // 新增：保存会话ID
+
     // HTTP Stream specific fields
     httpClient *http.Client
     stream     io.ReadCloser
-    
+
     // Stdio specific fields
     cmd    *exec.Cmd
     stdin  io.WriteCloser
@@ -487,13 +488,116 @@ func (s *Session) connectHTTP(ctx context.Context) error {
     if s.config.URL == "" {
         return fmt.Errorf("URL is required for HTTP transport")
     }
-    
+
     // 创建HTTP客户端
     s.httpClient = &http.Client{
         Timeout: time.Duration(s.config.Timeout.Seconds) * time.Second,
     }
-    
+
+    // 发送初始化请求以建立会话
+    err := s.initializeSession(ctx)
+    if err != nil {
+        return fmt.Errorf("failed to initialize MCP session: %w", err)
+    }
+
     s.connected = true
+    return nil
+}
+
+// initializeSession 初始化MCP会话
+func (s *Session) initializeSession(ctx context.Context) error {
+    // 构建初始化请求
+    reqData := map[string]interface{}{
+        "jsonrpc": "2.0",
+        "id":      fmt.Sprintf("init_%d", time.Now().UnixNano()),
+        "method":  "initialize",
+        "params": map[string]interface{}{
+            "protocolVersion": "2024-11-05",
+            "capabilities": map[string]interface{}{
+                "roots": map[string]interface{}{
+                    "listChanged": true,
+                },
+                "sampling": map[string]interface{}{},
+            },
+            "clientInfo": map[string]interface{}{
+                "name":    "agent_client",
+                "version": "1.0.0",
+            },
+        },
+    }
+
+    jsonData, err := json.Marshal(reqData)
+    if err != nil {
+        return fmt.Errorf("failed to marshal initialize request: %w", err)
+    }
+
+    // 创建POST请求
+    req, err := http.NewRequestWithContext(ctx, "POST", s.config.URL, bytes.NewBuffer(jsonData))
+    if err != nil {
+        return fmt.Errorf("failed to create initialize request: %w", err)
+    }
+
+    req.Header.Set("Content-Type", "application/json")
+    req.Header.Set("Accept", "application/json, text/event-stream")
+    for key, value := range s.config.Headers {
+        req.Header.Set(key, value)
+    }
+
+    // 发送请求
+    resp, err := s.httpClient.Do(req)
+    if err != nil {
+        return fmt.Errorf("failed to send initialize request: %w", err)
+    }
+    defer resp.Body.Close()
+
+    if resp.StatusCode != http.StatusOK {
+        return fmt.Errorf("initialize request failed with status %d", resp.StatusCode)
+    }
+
+    // 从响应头获取会话ID
+    sessionID := resp.Header.Get("Mcp-Session-Id")
+    if sessionID != "" {
+        s.sessionID = sessionID
+    }
+
+    // 读取响应体（可选，用于验证初始化是否成功）
+    body, err := io.ReadAll(resp.Body)
+    if err != nil {
+        return fmt.Errorf("failed to read initialize response: %w", err)
+    }
+
+    // 解析SSE格式响应
+    responseText := string(body)
+    var responseData string
+
+    // 按行分割并查找data:行
+    lines := strings.Split(responseText, "\n")
+    for _, line := range lines {
+        line = strings.TrimSpace(line)
+        if len(line) > 5 && line[:5] == "data:" {
+            responseData = line[5:]
+            if len(responseData) > 0 && responseData[0] == ' ' {
+                responseData = responseData[1:] // 移除空格
+            }
+            break
+        }
+    }
+
+    if responseData == "" {
+        return fmt.Errorf("no data found in initialize response")
+    }
+
+    // 解析JSON响应
+    var jsonResp map[string]interface{}
+    if err := json.Unmarshal([]byte(responseData), &jsonResp); err != nil {
+        return fmt.Errorf("failed to parse initialize response: %w", err)
+    }
+
+    // 检查是否有错误
+    if errData, exists := jsonResp["error"]; exists {
+        return fmt.Errorf("initialize failed: %v", errData)
+    }
+
     return nil
 }
 
@@ -659,24 +763,29 @@ func (s *Session) listToolsHTTP(ctx context.Context) ([]Tool, error) {
         "method":  "tools/list",
         "params":  map[string]interface{}{},
     }
-    
+
     jsonData, err := json.Marshal(reqData)
     if err != nil {
         return nil, fmt.Errorf("failed to marshal request: %w", err)
     }
-    
+
     // 创建POST请求
     req, err := http.NewRequestWithContext(ctx, "POST", s.config.URL, bytes.NewBuffer(jsonData))
     if err != nil {
         return nil, fmt.Errorf("failed to create request: %w", err)
     }
-    
+
     req.Header.Set("Content-Type", "application/json")
     req.Header.Set("Accept", "application/json, text/event-stream")
     for key, value := range s.config.Headers {
         req.Header.Set(key, value)
     }
-    
+
+    // 添加会话ID到请求头
+    if s.sessionID != "" {
+        req.Header.Set("Mcp-Session-Id", s.sessionID)
+    }
+
     // 发送请求
     resp, err := s.httpClient.Do(req)
     if err != nil {
@@ -836,7 +945,12 @@ func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[s
     for key, value := range s.config.Headers {
         req.Header.Set(key, value)
     }
-    
+
+    // 添加会话ID到请求头
+    if s.sessionID != "" {
+        req.Header.Set("Mcp-Session-Id", s.sessionID)
+    }
+
     // 发送请求
     resp, err := s.httpClient.Do(req)
     if err != nil {
@@ -848,32 +962,82 @@ func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[s
         return nil, fmt.Errorf("HTTP request failed with status %d", resp.StatusCode)
     }
     
-    // 读取响应体
-    body, err := io.ReadAll(resp.Body)
-    if err != nil {
-        return nil, fmt.Errorf("failed to read response body: %w", err)
-    }
-    
-    // 解析SSE格式响应
-    responseText := string(body)
-    var responseData string
-    
-    // 按行分割并查找data:行
-    lines := strings.Split(responseText, "\n")
-    for _, line := range lines {
-        line = strings.TrimSpace(line)
-        if len(line) > 5 && line[:5] == "data:" {
-            responseData = line[5:]
-            if len(responseData) > 0 && responseData[0] == ' ' {
-                responseData = responseData[1:] // 移除空格
+    fmt.Printf("[DEBUG] HTTP状态码: %d\n", resp.StatusCode)
+    fmt.Printf("[DEBUG] 响应头: %+v\n", resp.Header)
+    fmt.Printf("[DEBUG] 开始流式接收SSE消息...\n")
+
+    // 使用bufio.Scanner流式读取SSE响应
+    scanner := bufio.NewScanner(resp.Body)
+    var finalResult string
+
+    for scanner.Scan() {
+        line := strings.TrimSpace(scanner.Text())
+
+        // 空行表示事件结束
+        if line == "" {
+            continue
+        }
+
+        // 处理event行
+        if strings.HasPrefix(line, "event:") {
+            eventType := strings.TrimSpace(line[6:])
+            fmt.Printf("[SSE] 事件类型: %s\n", eventType)
+            continue
+        }
+
+        // 处理id行
+        if strings.HasPrefix(line, "id:") {
+            eventId := strings.TrimSpace(line[3:])
+            fmt.Printf("[SSE] 事件ID: %s\n", eventId)
+            continue
+        }
+
+        // 处理data行
+        if strings.HasPrefix(line, "data:") {
+            dataContent := line[5:]
+            if len(dataContent) > 0 && dataContent[0] == ' ' {
+                dataContent = dataContent[1:] // 移除空格
             }
-            break
+
+            fmt.Printf("[SSE] 接收到数据: %s\n", dataContent)
+
+            // 尝试解析为JSON来判断事件类型
+            var eventData map[string]interface{}
+            if err := json.Unmarshal([]byte(dataContent), &eventData); err != nil {
+                fmt.Printf("[DEBUG] JSON解析失败: %v\n", err)
+                continue
+            }
+
+            // 检查是否是进度通知
+            if method, ok := eventData["method"].(string); ok && method == "notifications/message" {
+                if params, ok := eventData["params"].(map[string]interface{}); ok {
+                    if data, ok := params["data"].(string); ok {
+                        fmt.Printf("🔄 [进度更新] %s\n", data)
+                    }
+                }
+                continue
+            }
+
+            // 检查是否是工具调用结果
+            if _, hasResult := eventData["result"]; hasResult {
+                if _, hasId := eventData["id"]; hasId {
+                    fmt.Printf("✅ [工具结果] 收到最终结果\n")
+                    finalResult = dataContent
+                    break
+                }
+            }
         }
     }
-    
-    if responseData == "" {
-        return nil, fmt.Errorf("no valid JSON data found in SSE response")
+
+    if err := scanner.Err(); err != nil {
+        return nil, fmt.Errorf("error reading SSE stream: %w", err)
     }
+
+    if finalResult == "" {
+        return nil, fmt.Errorf("no tool result found in SSE stream")
+    }
+
+    responseData := finalResult
     
     // 解析响应
     var respData struct {
@@ -887,10 +1051,16 @@ func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[s
             Message string `json:"message"`
         } `json:"error,omitempty"`
     }
-    
+
+    // 添加调试信息
+    fmt.Printf("[DEBUG] 最终提取的数据: %s\n", responseData)
+
     if err := json.Unmarshal([]byte(responseData), &respData); err != nil {
         return nil, fmt.Errorf("failed to decode JSON response: %w", err)
     }
+
+    // 添加调试信息
+    fmt.Printf("[DEBUG] 解析结果 - Content: %+v, IsError: %v\n", respData.Result.Content, respData.Result.IsError)
     
     if respData.Error != nil {
         return &ToolResult{
