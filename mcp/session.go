@@ -951,20 +951,31 @@ func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[s
         req.Header.Set("Mcp-Session-Id", s.sessionID)
     }
 
+    // 记录请求开始时间
+    requestStart := time.Now()
+    fmt.Printf("[TIMING] 🚀 发送HTTP请求开始: %s\n", requestStart.Format("15:04:05.000"))
+
     // 发送请求
     resp, err := s.httpClient.Do(req)
+    respReceived := time.Now()
+
     if err != nil {
         return nil, fmt.Errorf("failed to send request: %w", err)
     }
     defer resp.Body.Close()
-    
+
+    // 记录响应返回时间
+    fmt.Printf("[TIMING] ⚡ HTTP响应返回: %s (耗时: %v)\n",
+        respReceived.Format("15:04:05.000"),
+        respReceived.Sub(requestStart))
+
     if resp.StatusCode != http.StatusOK {
         return nil, fmt.Errorf("HTTP request failed with status %d", resp.StatusCode)
     }
-    
+
     fmt.Printf("[DEBUG] HTTP状态码: %d\n", resp.StatusCode)
     fmt.Printf("[DEBUG] 响应头: %+v\n", resp.Header)
-    fmt.Printf("[DEBUG] 开始流式接收SSE消息...\n")
+    fmt.Printf("[TIMING] 🔄 开始流式接收SSE消息: %s\n", time.Now().Format("15:04:05.000"))
 
     // 使用bufio.Scanner流式读取SSE响应
     scanner := bufio.NewScanner(resp.Body)
@@ -999,7 +1010,7 @@ func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[s
                 dataContent = dataContent[1:] // 移除空格
             }
 
-            fmt.Printf("[SSE] 接收到数据: %s\n", dataContent)
+            fmt.Printf("[TIMING] 📥 [%s] SSE数据: %s\n", time.Now().Format("15:04:05.000"), dataContent)
 
             // 尝试解析为JSON来判断事件类型
             var eventData map[string]interface{}
@@ -1012,7 +1023,7 @@ func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[s
             if method, ok := eventData["method"].(string); ok && method == "notifications/message" {
                 if params, ok := eventData["params"].(map[string]interface{}); ok {
                     if data, ok := params["data"].(string); ok {
-                        fmt.Printf("🔄 [进度更新] %s\n", data)
+                        fmt.Printf("[TIMING] 🔄 [%s] 进度更新: %s\n", time.Now().Format("15:04:05.000"), data)
                     }
                 }
                 continue
@@ -1021,7 +1032,7 @@ func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[s
             // 检查是否是工具调用结果
             if _, hasResult := eventData["result"]; hasResult {
                 if _, hasId := eventData["id"]; hasId {
-                    fmt.Printf("✅ [工具结果] 收到最终结果\n")
+                    fmt.Printf("[TIMING] ✅ [%s] 工具结果: 收到最终结果\n", time.Now().Format("15:04:05.000"))
                     finalResult = dataContent
                     break
                 }
@@ -1036,6 +1047,10 @@ func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[s
     if finalResult == "" {
         return nil, fmt.Errorf("no tool result found in SSE stream")
     }
+
+    fmt.Printf("[TIMING] 🎯 [%s] 流式接收完成，总耗时: %v\n",
+        time.Now().Format("15:04:05.000"),
+        time.Since(requestStart))
 
     responseData := finalResult
     
