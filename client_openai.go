@@ -493,6 +493,7 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
 
     // 调用工具
     fmt.Printf("[DEBUG] 调用工具: %s, 参数: %+v\n", toolCall.Function.Name, arguments)
+    // 可以把resp传进去，结合那边的scanner就可以实现流式了
     result, _, err := targetSession.CallTool(ctx, toolCall.Function.Name, arguments)
     if err != nil {
         fmt.Printf("tool execution failed, err: %v", err)
