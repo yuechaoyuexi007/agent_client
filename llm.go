@@ -62,7 +62,7 @@ type LLMResponse struct {
 type LLMRepository interface {
     Chat(ctx context.Context, messages []LLMMessage, temp float64) (*LLMResponse, error)
     ChatStream(ctx context.Context, messages []LLMMessage, temp float64) (chan *LLMResponse, error)
-    ChatStreamWithTools(ctx context.Context, messages []LLMMessage, tools []*mcp.Session) (chan *LLMResponse, error)
+    ChatStreamWithTools(ctx context.Context, messages []LLMMessage, tools []*mcp.Session, localRegistry *LocalToolRegistry) (chan *LLMResponse, error)
     ChatWithPrompt(ctx context.Context, PromptId string, PromptParam map[string]any) (*LLMResponse, error)
     ChatStreamWithPrompt(ctx context.Context, PromptId string, PromptParam map[string]any) (chan *LLMResponse, error)
 }

@@ -200,7 +200,7 @@ func (q *OpenaiCli) ChatStreamWithPrompt(ctx context.Context, promptId string, p
     return resp, nil
 }
 
-func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessage, tools []*mcp.Session) (chan *LLMResponse, error) {
+func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessage, tools []*mcp.Session, localRegistry *LocalToolRegistry) (chan *LLMResponse, error) {
     resp := make(chan *LLMResponse, 1024)
     SafeGo(ctx, func() {
         // 复制消息避免修改原始数组
@@ -208,7 +208,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
         copy(currentMessages, messages)
 
         // 收集所有可用工具
-        availableTools := q.collectAvailableTools(ctx, tools)
+        availableTools := q.collectAvailableTools(ctx, tools, localRegistry)
 
         // 工具调用循环
         for round := int32(0); round < q.round; round++ {
@@ -256,7 +256,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
             // 执行工具调用并添加结果消息。执行阶段每次只返回一个，所以不需要列表
             toolResultAdded := false
             for _, toolCall := range toolCalls {
-                result, err := q.executeToolCall(ctx, toolCall, tools, resp)
+                result, err := q.executeToolCall(ctx, toolCall, tools, localRegistry, resp)
                 if err != nil {
                     continue
                 }
@@ -299,11 +299,30 @@ type ToolInfo struct {
     Description string                 `json:"description"`
     Parameters  map[string]interface{} `json:"parameters"`
     Session     *mcp.Session           `json:"-"`
+    IsLocal     bool                   `json:"is_local"`     // 标识是否为本地工具
+    LocalTool   *LocalTool             `json:"-"`           // 本地工具引用
 }
 
 // collectAvailableTools 收集所有可用工具
-func (q *OpenaiCli) collectAvailableTools(ctx context.Context, tools []*mcp.Session) []ToolInfo {
+func (q *OpenaiCli) collectAvailableTools(ctx context.Context, tools []*mcp.Session, localRegistry *LocalToolRegistry) []ToolInfo {
     var availableTools []ToolInfo
+
+    // 首先添加本地工具
+    if localRegistry != nil {
+        localTools := localRegistry.ListTools()
+        for _, localTool := range localTools {
+            toolInfo := ToolInfo{
+                Name:        localTool.Name,
+                Description: localTool.Description,
+                Parameters:  localTool.Parameters,
+                Session:     nil,
+                IsLocal:     true,
+                LocalTool:   localTool,
+            }
+            availableTools = append(availableTools, toolInfo)
+        }
+        fmt.Printf("Loaded %d local tools\n", len(localTools))
+    }
 
     for _, session := range tools {
         if !session.IsConnected() {
@@ -336,6 +355,8 @@ func (q *OpenaiCli) collectAvailableTools(ctx context.Context, tools []*mcp.Sess
                 Description: tool.Description,
                 Parameters:  parameters,
                 Session:     session,
+                IsLocal:     false,
+                LocalTool:   nil,
             }
             availableTools = append(availableTools, toolInfo)
         }
@@ -454,12 +475,54 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
 }
 
 // executeToolCall 执行工具调用
-func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCall, tools []*mcp.Session, resp chan *LLMResponse) (string, error) {
+func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCall, tools []*mcp.Session, localRegistry *LocalToolRegistry, resp chan *LLMResponse) (string, error) {
     // 解析工具参数
     messageID := uuid.New().String()
     var arguments map[string]interface{}
     if err := json.Unmarshal([]byte(toolCall.Function.Arguments), &arguments); err != nil {
         return "", fmt.Errorf("failed to parse tool arguments: %w", err)
+    }
+
+    // 首先检查是否为本地工具
+    if localRegistry != nil {
+        if _, exists := localRegistry.GetTool(toolCall.Function.Name); exists {
+            fmt.Printf("[DEBUG] 调用本地工具: %s, 参数: %+v\n", toolCall.Function.Name, arguments)
+
+            result, err := localRegistry.ExecuteTool(ctx, toolCall.Function.Name, arguments)
+            if err != nil {
+                fmt.Printf("local tool execution failed, err: %v", err)
+                resp <- &LLMResponse{
+                    Code:       1,
+                    FinishFlag: false,
+                    Role:       openai.ChatMessageRoleUser,
+                    MessageID:  messageID,
+                    ToolCallID: toolCall.ID,
+                    Content:    fmt.Sprintf("本地工具执行失败: %v", err),
+                    Status:     MiddleIndex,
+                }
+                return "", err
+            }
+
+            // 将结果转换为JSON字符串
+            var resultStr string
+            if resultBytes, err := json.Marshal(result); err == nil {
+                resultStr = string(resultBytes)
+            } else {
+                resultStr = fmt.Sprintf("%v", result)
+            }
+
+            resp <- &LLMResponse{
+                Code:       0,
+                FinishFlag: false,
+                Role:       openai.ChatMessageRoleUser,
+                MessageID:  messageID,
+                ToolCallID: toolCall.ID,
+                Content:    resultStr,
+                Status:     MiddleIndex,
+            }
+
+            return resultStr, nil
+        }
     }
 
     // 查找对应的MCP会话

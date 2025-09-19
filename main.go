@@ -44,18 +44,22 @@ func main() {
         mcpSessions = append(mcpSessions, session)
     }
 
+    // 创建本地工具注册表
+    localRegistry := NewLocalToolRegistry()
+    fmt.Printf("本地工具注册表已创建，包含 %d 个工具\n", len(localRegistry.ListTools()))
+
     // 准备对话消息
     messages := []LLMMessage{
         {
             Role:    openai.ChatMessageRoleUser,
-            Content: "2和3的有幸运数字是多少",
+            Content: "请生成一个1到100之间的随机数，然后计算5+10的结果，最后把'Hello World'转换为大写",
         },
     }
 
     fmt.Println("开始与AI助手对话...")
 
     // 使用流式聊天与工具支持
-    respChan, err := openaiClient.ChatStreamWithTools(ctx, messages, mcpSessions)
+    respChan, err := openaiClient.ChatStreamWithTools(ctx, messages, mcpSessions, localRegistry)
     if err != nil {
         log.Fatalf("创建聊天流失败: %v", err)
     }
