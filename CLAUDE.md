@@ -66,6 +66,7 @@ go test ./mcp
 # 运行特定函数的测试
 go test -run TestMCPManager_EmptyConfig ./mcp
 ```
+1. 需要注意，curl命令的测试脚本要写到curl_tests.md中
 
 ### 依赖管理
 ```bash
