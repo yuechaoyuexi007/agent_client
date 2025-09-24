@@ -40,6 +40,7 @@ def test_chat_completion(stream=False):
     query = "生成一个1到100之间的随机数"
     query1 = "你是谁？你有什么能力？"
     query2 = "帮我扩写如下文本：小明在放学的路上遇到了小红。"
+    query3 = "翻译如下文本为英文：今天天气很好，我们去公园玩吧！"
     payload = {
         "model": "agent-local",
         "messages": [
@@ -77,7 +78,7 @@ def test_chat_completion(stream=False):
                                 try:
                                     chunk = json.loads(data)
                                     if chunk['choices'][0]['delta'].get('content'):
-                                        print(f"  内容: {chunk['choices'][0]['delta']['content']}")
+                                        print(chunk['choices'][0]['delta']['content'], end="",flush=True)
                                 except:
                                     pass
             else:

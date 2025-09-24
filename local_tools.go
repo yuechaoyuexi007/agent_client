@@ -612,7 +612,7 @@ func callVoiceCloudAPI(ctx context.Context, promptID string, promptParam map[str
 
 		// 打印原始行（调试用）
 		// if line != "" {
-		// 	fmt.Printf("📥 收到数据: %s\n", line)
+		// 	fmt.Printf("收到数据: %s\n", line)
 		// }
 
 		// 检查是否是数据行
@@ -635,7 +635,7 @@ func callVoiceCloudAPI(ctx context.Context, promptID string, promptParam map[str
 			// 提取content内容
 			if len(chunk.Choices) > 0 && chunk.Choices[0].Delta.Content != "" {
 				content := chunk.Choices[0].Delta.Content
-				fmt.Printf("📝 提取内容: %s\n", content)
+				fmt.Printf("%s", content)
 				fullContent.WriteString(content)
 
 				// 实时发送到respChan通道
@@ -696,12 +696,7 @@ func textPolish(ctx context.Context, arguments map[string]interface{}, resp chan
 		return nil, fmt.Errorf("text polish API call failed: %v", err)
 	}
 
-	return map[string]interface{}{
-		"original_text":  input,
-		"polished_text":  result,
-		"operation":      "polish",
-		"processed_at":   time.Now().Format(time.RFC3339),
-	}, nil
+	return result, nil
 }
 
 // textSummarize 文本缩写工具
@@ -730,12 +725,7 @@ func textSummarize(ctx context.Context, arguments map[string]interface{}, resp c
 		return nil, fmt.Errorf("text summarize API call failed: %v", err)
 	}
 
-	return map[string]interface{}{
-		"original_text":   input,
-		"summarized_text": result,
-		"operation":       "summarize",
-		"processed_at":    time.Now().Format(time.RFC3339),
-	}, nil
+	return result, nil
 }
 
 // textContinue 文本续写工具
@@ -779,13 +769,14 @@ func textContinue(ctx context.Context, arguments map[string]interface{}, resp ch
 		return nil, fmt.Errorf("text continue API call failed: %v", err)
 	}
 
-	return map[string]interface{}{
-		"input_text":     input,
-		"full_text":      fullText,
-		"continued_text": result,
-		"operation":      "continue",
-		"processed_at":   time.Now().Format(time.RFC3339),
-	}, nil
+	// return map[string]interface{}{
+	// 	"input_text":     input,
+	// 	"full_text":      fullText,
+	// 	"continued_text": result,
+	// 	"operation":      "continue",
+	// 	"processed_at":   time.Now().Format(time.RFC3339),
+	// }, nil
+	return result, nil
 }
 
 // textExpand 文本扩写工具

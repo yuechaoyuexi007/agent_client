@@ -217,7 +217,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
             openaiTools := q.convertToOpenAITools(availableTools)
 
             chatMessages := LLMMessagesToOpenAIChatCompletionMessages(currentMessages)
-            fmt.Printf("[DEBUG] Round %d - chatMessages 内容: %+v\n", round, chatMessages)
+            // fmt.Printf("[DEBUG] Round %d - chatMessages 内容: %+v\n", round, chatMessages)
 
             // 创建流式请求
             stream, err := q.client.CreateChatCompletionStream(ctx, openai.ChatCompletionRequest{
@@ -233,7 +233,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
                 return
             }
 
-            // 处理流式响应
+            // 处理流式响应，可能带用工具，也可能不带有工具，涉及到模型对工具结果的解释或者描述
             toolCalls, content, finished := q.processToolStream(ctx, stream, resp, round == 0)
 
             stream.Close()
@@ -424,16 +424,21 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
         }
         // 处理内容
         if len(choice.Delta.Content) > 0 {
-            content.WriteString(choice.Delta.Content)
-            // 流式输出内容
-            resp <- &LLMResponse{
-                Code:       0,
-                FinishFlag: false,
-                MessageID:  messageID,
-                Role:       choice.Delta.Role,
-                Content:    "tt" + choice.Delta.Content,
-                Status:     MiddleIndex,
-            }
+            if isFirstRound {
+                content.WriteString(choice.Delta.Content)
+                // 流式输出内容
+                resp <- &LLMResponse{
+                    Code:       0,
+                    FinishFlag: false,
+                    MessageID:  messageID,
+                    Role:       choice.Delta.Role,
+                    Content:    choice.Delta.Content,
+                    Status:     MiddleIndex,
+                }
+            } else {
+                break // 如果有内容,并且不是第一轮，说明不再调用工具了，直接返回，不要模型对工具的解释，这对工具的要求就比较高了
+            } 
+            
         }
 
         // 处理工具调用
@@ -511,16 +516,6 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
                 resultStr = string(resultBytes)
             } else {
                 resultStr = fmt.Sprintf("%v", result)
-            }
-
-            resp <- &LLMResponse{
-                Code:       0,
-                FinishFlag: false,
-                Role:       openai.ChatMessageRoleUser,
-                MessageID:  messageID,
-                ToolCallID: toolCall.ID,
-                Content:    resultStr,
-                Status:     MiddleIndex,
             }
 
             return resultStr, nil

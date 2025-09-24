@@ -2,12 +2,17 @@
 
 ## 🏗️ 整体架构设计
 
-这是一个**AI智能代理客户端**，核心思想是让LLM能够调用外部工具来完成复杂任务。架构采用了**分层设计**：
+这是一个**AI智能代理服务器**，核心思想是提供OpenAI兼容的HTTP API接口，让LLM能够调用外部工具来完成复杂任务。架构采用了**分层设计**：
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    应用层 (main.go)                          │
-│              程序入口 + 业务流程编排                           │
+│                 HTTP服务层 (main.go)                        │
+│           OpenAI兼容API + 系统提示词 + 服务器启动            │
+└─────────────────────────┬───────────────────────────────────┘
+                          │
+┌─────────────────────────┴───────────────────────────────────┐
+│              OpenAI兼容服务器 (openai_server.go)             │
+│        HTTP处理 + 请求路由 + 流式响应 + 系统提示词注入         │
 └─────────────────────────┬───────────────────────────────────┘
                           │
 ┌─────────────────────────┴───────────────────────────────────┐
@@ -21,29 +26,27 @@
 │   OpenAI API客户端实现           │      │
 └─────────────────────────────────┘      │
                                          │
-                    ┌────────────────────┴───────────────────┐
-                    │            MCP层 (mcp/)                │
-                    │        外部工具协议实现                  │
-                    └────────────────────────────────────────┘
+        ┌────────────────────────────────┼────────────────────┐
+        │           本地工具层            │        MCP层       │
+        │      (local_tools.go)         │     (mcp/)        │
+        │  9个内置工具+智能文本处理        │   外部工具协议实现   │
+        └────────────────────────────────┴────────────────────┘
 ```
 
 ## 📋 main函数执行流程详解
 
-### 第一阶段：初始化准备 (main.go:14-45行)
+### 第一阶段：服务器组件初始化 (main.go:10-47行)
 
 ```go
-// 1. 创建上下文
-ctx := context.Background()
-
-// 2. 初始化OpenAI客户端
+// 1. 创建OpenAI客户端
 openaiClient := NewOpenaiCli()  // -> client_openai.go:23
 
-// 3. 配置MCP服务器
+// 2. 配置MCP服务器
 mcpConfigs := []*mcp.MCPServerConfig{
     {
-        Name:      "kuaida-mcp",
+        Name:      "test-mcp",
         Transport: "http",
-        URL:       "https://29ae290d8de1e234.kuaida.xunfei.cn/mcp",
+        URL:       "http://172.31.114.60:7004/mcp",
         Headers: map[string]string{
             "Accept": "application/json, text/event-stream",
         },
@@ -54,67 +57,54 @@ mcpConfigs := []*mcp.MCPServerConfig{
     },
 }
 
-// 4. 创建MCP管理器并建立连接
+// 3. 创建MCP管理器并建立连接
 mcpManager := mcp.NewMCPManager(mcpConfigs)
 defer mcpManager.CloseAll()  // 确保程序结束时关闭连接
 
-// 5. 获取所有MCP会话
+// 4. 获取所有MCP会话
 sessions := mcpManager.ListSessions()
-```
-
-### 第二阶段：工具调用演示 (main.go:47-95行)
-
-```go
-// 1. 准备用户消息
-messages := []LLMMessage{
-    {
-        Role:    openai.ChatMessageRoleUser,
-        Content: "请你使用add工具计算111+3333",  // 明确要求使用工具
-    },
+var mcpSessions []*mcp.Session
+for _, session := range sessions {
+    mcpSessions = append(mcpSessions, session)
 }
 
-// 2. 启动流式聊天与工具调用
-respChan, err := openaiClient.ChatStreamWithTools(ctx, messages, mcpSessions)
-
-// 3. 异步处理响应流
-go func() {
-    for response := range respChan {
-        // 处理各种类型的响应：内容、工具调用、错误等
-        if response.Code != 0 {
-            fmt.Printf("错误: %s\n", response.Msg)
-            continue
-        }
-
-        if response.FinishFlag {
-            fmt.Println("\n对话结束")
-            return
-        }
-
-        if response.Content != "" {
-            fmt.Print(response.Content)
-        }
-
-        if response.ReasoningContent != "" {
-            fmt.Printf("[推理] %s\n", response.ReasoningContent)
-        }
-
-        if len(response.ToolCalls) > 0 {
-            fmt.Printf("\n[工具调用] %d个工具被调用\n", len(response.ToolCalls))
-        }
-
-        if response.ToolCallID != "" {
-            fmt.Printf("\n [工具结果] %s\n", response.Content)
-        }
-    }
-}()
-
-// 4. 等待异步处理完成
-time.Sleep(5 * time.Second)
+// 5. 创建本地工具注册表
+localRegistry := NewLocalToolRegistry()
+fmt.Printf("本地工具注册表已创建，包含 %d 个工具\n", len(localRegistry.ListTools()))
 ```
 
-### 第三阶段：功能演示 (main.go:96行之后)
+### 第二阶段：系统提示词配置 (main.go:48-251行)
 
-程序继续演示其他功能：普通聊天、流式聊天等。
+```go
+// 配置详细的系统提示词，包含：
+// - 核心能力定义
+// - 对话指导原则
+// - 工具使用策略
+// - 输出处理规范
+// - 错误处理机制
+systemPrompt := `You are editverse Assistant, an advanced AI agent created by Iflytek.
+
+# Core Capabilities
+// ... 详细的提示词内容
+`
+```
+
+### 第三阶段：HTTP服务器启动 (main.go:253-258行)
+
+```go
+// 创建OpenAI兼容服务器
+server := NewOpenAICompatibleServer(openaiClient, mcpSessions, localRegistry, ":8080", "agent-local", systemPrompt)
+
+// 启动HTTP服务器，监听端口8080
+log.Fatal(server.Start())
+```
+
+### 服务器工作模式
+
+程序现在作为HTTP服务器持续运行，提供以下API端点：
+- `/health` - 健康检查
+- `/v1/models` - 模型列表
+- `/v1/chat/completions` - 聊天完成API（流式和非流式）
 
 ## 🔄 LLM与MCP的交互机制
 
@@ -182,43 +172,49 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
 }
 ```
 
-## 🛠️ 工具调用的完整流程
+## 🛠️ 工具调用的完整流程 (HTTP API + 本地工具优先)
 
-### 场景：用户问"请你使用add工具计算111+3333"
+### 场景：用户通过HTTP API请求数学计算
 
-#### 阶段1：准备阶段
+#### 阶段1：HTTP请求接收和准备阶段
 ```go
-// 1. 用户消息准备
-messages := []LLMMessage{
-    {
-        Role:    "user",
-        Content: "请你使用add工具计算111+3333",
-    },
-}
+// 1. HTTP请求到达 /v1/chat/completions 端点
+// POST http://localhost:8080/v1/chat/completions
+// 请求体：{
+//   "model": "agent-local",
+//   "messages": [
+//     {"role": "user", "content": "请计算111+3333"}
+//   ],
+//   "stream": true
+// }
 
-// 2. MCP会话连接并获取可用工具
-sessions := mcpManager.ListSessions()
-// → 连接到 "kuaida-mcp" 服务器
-// → 获取可用工具列表：[{name: "add", description: "数学加法计算"}]
+// 2. 服务器自动注入系统提示词
+// 3. MCP会话和本地工具准备
+// → 连接到 "test-mcp" 服务器
+// → 加载9个本地工具（包括 math_calculator）
 ```
 
-#### 阶段2：第一轮LLM调用
+#### 阶段2：服务器处理和第一轮LLM调用
 ```go
-// 3. 调用ChatStreamWithTools
+// 3. 服务器convertToLLMMessages函数处理
+// 自动注入系统提示词："You are editverse Assistant..."
+
+// 4. 调用ChatStreamWithTools
 round := 0  // 第一轮
 
-// 4. 收集并转换工具
-availableTools := collectAvailableTools(ctx, sessions)
-// → [{Name: "add", Description: "数学加法计算", Parameters: {...}}]
+// 5. 收集并转换工具
+availableTools := collectAvailableTools(ctx, mcpSessions, localRegistry)
+// → 本地工具: math_calculator, generate_random_number, text_polish...
+// → MCP工具: 来自 test-mcp 服务器
 
 openaiTools := convertToOpenAITools(availableTools)
 // → 转换为OpenAI格式的工具定义
 
-// 5. 发送给LLM
+// 6. 发送给LLM
 stream := client.CreateChatCompletionStream(ctx, openai.ChatCompletionRequest{
     Model:      "k2",
-    Messages:   [用户消息],
-    Tools:      [add工具定义],
+    Messages:   [系统提示词 + 用户消息],
+    Tools:      [所有可用工具],
     ToolChoice: "auto",
     Stream:     true,
 })
@@ -226,63 +222,81 @@ stream := client.CreateChatCompletionStream(ctx, openai.ChatCompletionRequest{
 
 #### 阶段3：LLM决策（流式响应）
 ```go
-// 6. LLM分析用户请求，决定使用add工具
+// 7. LLM分析用户请求，决定使用math_calculator本地工具
 // 流式返回：
-response1: {Content: "我需要使用add工具来计算111+3333"}
+response1: {Content: "我来帮您计算111+3333"}
 response2: {ToolCalls: [{
     ID: "call_123",
     Function: {
-        Name: "add",
-        Arguments: '{"a": 111, "b": 3333}'
+        Name: "math_calculator",
+        Arguments: '{"a": 111, "b": 3333, "operation": "add"}'
     }
 }]}
+
+// 流式响应直接发送给HTTP客户端
+// 客户端实时收到：“我来帮您计算111+3333”
 ```
 
-#### 阶段4：工具执行
+#### 阶段4：工具执行（优先本地工具）
 ```go
-// 7. 执行工具调用
+// 8. 执行工具调用
 for _, toolCall := range toolCalls {
-    result, err := executeToolCall(ctx, toolCall, sessions, resp)
-    // → 解析参数：{"a": 111, "b": 3333}
-    // → 找到对应MCP会话：kuaida-mcp
-    // → 调用工具：session.CallTool(ctx, "add", {"a": 111, "b": 3333})
-    // → 返回结果："3444"
+    // 优先检查本地工具
+    if localRegistry.GetTool("math_calculator") {
+        result, err := localRegistry.ExecuteTool(ctx, "math_calculator", {
+            "a": 111, "b": 3333, "operation": "add"
+        })
+        // → 本地计算，无网络延迟
+        // → 返回结果：{"result": 3444, "operation": "111 + 3333 = 3444"}
+
+        // 实时发送结果到HTTP客户端
+        resp <- &LLMResponse{
+            Content: "3444",
+            ToolCallID: "call_123",
+        }
+    }
 }
 
-// 8. 添加工具结果到消息历史
+// 9. 添加工具结果到消息历史
 currentMessages = append(currentMessages, LLMMessage{
     Role:       "tool",
-    Content:    "3444",
+    Content:    "{\"result\": 3444, \"operation\": \"111 + 3333 = 3444\"}",
     ToolCallID: "call_123",
 })
 ```
 
-#### 阶段5：第二轮LLM调用
+#### 阶段5：流式控制优化（避免冗余输出）
 ```go
 round := 1  // 第二轮
 
-// 9. 发送完整对话历史给LLM
-chatMessages := [
-    {Role: "user", Content: "请你使用add工具计算111+3333"},
-    {Role: "assistant", Content: "我需要使用add工具", ToolCalls: [...]},
-    {Role: "tool", Content: "3444", ToolCallID: "call_123"},
-]
+// 10. 系统提示词指导："Direct Presentation"原则
+// 根据系统提示词，工具输出已经完整回答了用户问题
+// LLM不再添加冗余的解释内容
 
-// 10. LLM基于工具结果生成最终回复
-// 流式返回：
-response3: {Content: "计算结果是3444。111加上3333等于3444。"}
-response4: {FinishFlag: true}  // 对话结束
+// 11. client_openai.go:427-442 流程控制：
+// if isFirstRound {
+//     // 第一轮正常输出内容
+// } else {
+//     break  // 非第一轮有内容则直接返回，避免冗余解释
+// }
+
+// 12. HTTP客户端收到的最终响应：
+// "我来帮您计算111+3333"
+// "3444"  (无冗余描述)
+// FinishFlag: true
 ```
 
-### 数据流转示意图
+### 数据流转示意图（HTTP API + 本地工具优先）
 
 ```
-用户消息 → LLM → 工具调用决策 → MCP工具执行 → 工具结果 → LLM → 最终回复
-   ↓        ↓         ↓            ↓           ↓        ↓         ↓
-"计算题"  "需要工具"  "add(111,3333)" "→ 3444" "工具结果" "解释结果" "3444"
+HTTP请求 → 系统提示词注入 → LLM → 工具选择 → 本地工具执行 → 流式返回HTTP
+   ↓              ↓            ↓         ↓         ↓              ↓
+"计算111+3333"   "行为指导"      "选择工具"   "math_calc"  "无延迟计算"     "3444"
+                                                  ↓
+                                              MCP工具（备用）
 ```
 
-### 关键的循环机制
+### 关键的循环机制和流式控制
 
 ```go
 // client_openai.go:218
@@ -290,12 +304,21 @@ for round := int32(0); round < q.round; round++ {
     // 每一轮都可能：
     // 1. LLM生成内容
     // 2. LLM决定调用工具
-    // 3. 执行工具并获取结果
-    // 4. 继续下一轮（如果还有工具需要调用）
+    // 3. 执行工具并获取结果（优先本地工具）
+    // 4. 实时流式输出给HTTP客户端
+    // 5. 系统提示词控制避免冗余输出
 
     if len(toolCalls) == 0 {
         break  // 没有工具调用，结束循环
     }
+}
+
+// 流式控制优化 (client_openai.go:427-442)
+if isFirstRound {
+    // 第一轮正常处理内容
+    resp <- &LLMResponse{Content: choice.Delta.Content}
+} else {
+    break  // 非第一轮有内容则直接返回，避免冗余解释
 }
 ```
 
@@ -369,7 +392,49 @@ if err != nil {
 - 强类型定义避免运行时错误
 - 接口设计提供编译时检查
 
-## 🔧 本地工具集成功能实现 (2025年新增)
+## 🔧 本地工具集成功能实现 (2024年新增)
+
+## 🎆 OpenAI兼容HTTP服务器功能实现 (2025年新增)
+
+### 功能概述
+将原有的AI代理客户端改造为一个HTTP服务器，提供完整的OpenAI兼容API接口，支持流式和非流式聊天、工具调用和系统提示词自动注入。
+
+### 新增文件
+- **`openai_server.go`**: OpenAI兼容HTTP服务器实现
+- **`openai_curl_examples.md`**: curl命令测试示例
+- **`test_openai_api.py`**: Python测试脚本
+
+### 修改文件
+- **`main.go`**: 添加系统提示词配置和服务器启动
+- **`client_openai.go`**: 支持流式输出优化和工具调用流程控制
+- **`local_tools.go`**: 新增智能文本处理工具和流式输出支持
+
+### 服务器架构设计
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    HTTP客户端请求                            │
+│          (Python OpenAI SDK / curl / 第三方应用)          │
+└──────────────────────────┬──────────────────────────────────┘
+                          │
+┌──────────────────────────┴──────────────────────────────────┐
+│              OpenAI兼容HTTP服务器                │
+│              (openai_server.go)                │
+│   /v1/models | /v1/chat/completions | /health   │
+└──────────────────────────┬──────────────────────────────────┘
+                          │
+┌──────────────────────────┴──────────────────────────────────┐
+│                LLM客户端                     │
+│            (client_openai.go)                │
+│     工具调用 + 流式处理 + 系统提示词      │
+└──────────────────────────┬──────────────────────────────────┘
+                          │
+   ┌──────────────────────┼──────────────────────┐
+   │        本地工具           │        MCP工具        │
+   │    (local_tools.go)      │    (mcp/session.go)   │
+   │ 9个内置工具+智能文本处理  │   外部MCP服务器    │
+   └──────────────────────┘     └──────────────────────┘
+```
 
 ### 功能概述
 为系统添加了本地工具功能，使得AI模型除了可以调用MCP服务器提供的工具外，还可以调用本地定义的工具函数，实现更灵活的工具管理和更丰富的功能支持。
@@ -635,14 +700,188 @@ go build -o agent_client .  # 编译成功，无错误
 #### 3. 并发安全
 所有工具函数都是stateless的，支持并发调用
 
+## 🔥 系统提示词和流式优化功能实现 (2025年最新增)
+
+### 功能概述
+实现系统提示词自动注入和工具执行的实时流式输出优化，提供更自然的用户体验。
+
+### 核心改进
+
+#### 1. 系统提示词自动注入
+**位置**: `main.go:49-251`
+```go
+systemPrompt := `You are editverse Assistant, an advanced AI agent created by Iflytek.
+
+# Core Capabilities
+- Conversational Intelligence: 参与自然上下文对话
+- Tool Orchestration: 使用综合工具套件执行任务
+
+# Tool Output Processing Guidelines
+- Direct Presentation: 工具输出直接展示，不重复或阐述
+- Zero-Addition Default: 不添加不必要的补充信息
+- Let Results Speak: 让数据自己说话
+`
+```
+
+**自动注入机制**: `openai_server.go:convertToLLMMessages`
+```go
+// 检查是否已有system消息
+hasSystemMessage := len(messages) > 0 && messages[0].Role == "system"
+
+// 如果没有，自动添加
+if !hasSystemMessage {
+    systemMsg := LLMMessage{
+        Role:    "system",
+        Content: s.systemPrompt,
+    }
+    llmMessages = append([]LLMMessage{systemMsg}, llmMessages...)
+}
+```
+
+#### 2. 智能文本处理工具增加
+**新增工具**:
+- **text_polish**: 文本润色工具（PromptID: 1958069775634833409）
+- **text_summarize**: 文本缩写工具（PromptID: 1958071288239267841）
+- **text_continue**: 文本续写工具（PromptID: 1958071784865832962）
+- **text_expand**: 文本扩写工具（PromptID: 1958072362006257665）
+- **multiply_numbers**: 专用乘法工具
+
+#### 3. VoiceCloud API集成
+**配置**:
+```go
+const (
+    VoiceCloudAPIBaseURL = "https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt"
+    VoiceCloudAPIKey     = "sk-EPFuMQ1rJpAV5GjlEI3LwQFncA5cmC3V"
+)
+```
+
+**流式调用实现**: `callVoiceCloudAPI`
+```go
+func callVoiceCloudAPI(ctx context.Context, promptID string, promptParam map[string]interface{}, respChan chan<- *LLMResponse) (string, error) {
+    // 构建流式请求
+    reqBody := VoiceCloudRequest{
+        PromptID:    promptID,
+        Stream:      true,
+        PromptParam: promptParam,
+    }
+
+    // SSE流式解析
+    scanner := bufio.NewScanner(resp.Body)
+    for scanner.Scan() {
+        line := strings.TrimSpace(scanner.Text())
+        if strings.HasPrefix(line, "data: ") {
+            // 解析JSON并实时发送内容
+            if respChan != nil {
+                respChan <- &LLMResponse{
+                    Content:    content,
+                    FinishFlag: false,
+                    Status:     1, // MiddleIndex
+                }
+            }
+        }
+    }
+}
+```
+
+#### 4. 流式输出优化
+**问题解决**:
+1. 移除工具执行完成后的冗余结果输出
+2. 移除所有流式输出中的前缀（"内容: "、"📝 提取内容: "）
+3. 实现纯文本流式输出，无干扰信息
+
+**修改要点**:
+- `client_openai.go:516-518`: 注释工具结果冗余发送
+- `local_tools.go:639`: 移除服务端输出前缀
+- `test_openai_api.py:80`: 移除客户端输出前缀，使用`end="", flush=True`
+
+#### 5. 工具执行流程控制
+**重要修改**: `client_openai.go:427-442`
+```go
+// 处理内容
+if len(choice.Delta.Content) > 0 {
+    if isFirstRound {
+        content.WriteString(choice.Delta.Content)
+        // 流式输出内容
+        resp <- &LLMResponse{...}
+    } else {
+        break // 如果有内容且不是第一轮，直接返回，不要模型对工具的解释
+    }
+}
+```
+这个修改确保工具执行后不会有LLM的额外解释内容。
+
+### 技术亮点
+
+#### 1. 零冗余输出
+- 工具执行过程中的流式内容实时传输
+- 工具执行完成后不重复发送结果
+- 避免LLM对工具结果的额外解释
+
+#### 2. 自然流式体验
+- 客户端和服务端都显示纯文本，无前缀干扰
+- 使用`end="", flush=True`实现连续输出
+- 实时流式传输，无延迟
+
+#### 3. 智能提示词系统
+- 自动注入详细的行为指导
+- 优化工具使用策略
+- 定义清晰的输出处理原则
+
+### 测试验证
+
+#### API功能测试
+```bash
+# 启动服务器
+go run .
+
+# 运行测试脚本
+python test_openai_api.py
+```
+
+#### 流式输出效果
+- **优化前**: “内容: 今天”“内容: 天气”“内容: 很好”
+- **优化后**: “今天天气很好”（连续流式输出）
+
 ## 📝 总结
 
-这个项目展示了如何构建一个**生产级的AI智能代理系统**，它不仅仅是一个简单的聊天机器人，而是一个能够理解用户意图、调用外部工具、处理复杂任务的智能助手平台。
+这个项目已发展成为一个**生产级的AI智能代理服务器**，从早期的演示客户端转变为提供完整HTTP API接口的智能服务平台。
 
-关键特点：
-1. **分层架构**：清晰的职责划分
-2. **流式处理**：实时响应用户
-3. **混合工具集成**：本地工具 + MCP工具的统一管理
-4. **错误处理**：健壮的异常机制
-5. **并发安全**：生产级的稳定性
-6. **高性能**：本地工具零延迟执行
+### 当前架构核心特点：
+
+1. **HTTP API服务器模式**:
+   - 端口8080提供OpenAI兼容的REST API
+   - 支持 `/v1/chat/completions`、`/v1/models`、`/health` 端点
+   - 完全兼容OpenAI Python SDK和第三方客户端
+
+2. **智能系统提示词**:
+   - 详细的AI行为指导（251行系统提示词）
+   - 自动注入到所有用户请求
+   - 优化工具使用策略和输出处理原则
+
+3. **混合工具生态系统**:
+   - **本地工具优先**: 9个内置工具，包括智能文本处理
+   - **MCP工具集成**: 外部服务器工具作为补充
+   - **统一工具管理**: 模型无感知本地/远程工具差异
+
+4. **零冗余流式输出**:
+   - 工具执行过程中实时流式传输
+   - 系统提示词指导避免重复描述
+   - 纯文本输出，无前缀干扰
+
+5. **高性能架构**:
+   - 本地工具零网络延迟
+   - 实时流式响应
+   - 并发安全的请求处理
+
+6. **VoiceCloud AI集成**:
+   - 4个智能文本处理工具
+   - 支持文本润色、缩写、续写、扩写
+   - 实时流式API调用
+
+### 项目演进历程：
+- **2024年初**: 基础MCP工具调用演示客户端
+- **2024年中**: 添加本地工具集成功能
+- **2025年**: 转型为OpenAI兼容HTTP服务器，增加系统提示词和流式优化
+
+### 技术价值：
+这不仅是一个聊天机器人，而是展示了如何构建**企业级AI代理服务**的完整解决方案：工具编排、API兼容性、流式优化和用户体验设计。
