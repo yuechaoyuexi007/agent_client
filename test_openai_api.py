@@ -39,10 +39,11 @@ def test_chat_completion(stream=False):
     print("-" * 40)
     query = "生成一个1到100之间的随机数"
     query1 = "你是谁？你有什么能力？"
+    query2 = "帮我扩写如下文本：小明在放学的路上遇到了小红。"
     payload = {
         "model": "agent-local",
         "messages": [
-            {"role": "user", "content":query1}
+            {"role": "user", "content":query2}
         ],
         "stream": stream
     }

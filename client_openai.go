@@ -217,6 +217,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
             openaiTools := q.convertToOpenAITools(availableTools)
 
             chatMessages := LLMMessagesToOpenAIChatCompletionMessages(currentMessages)
+            fmt.Printf("[DEBUG] Round %d - chatMessages 内容: %+v\n", round, chatMessages)
 
             // 创建流式请求
             stream, err := q.client.CreateChatCompletionStream(ctx, openai.ChatCompletionRequest{
@@ -283,6 +284,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
 
             // 如果是最后一轮，再调用一次LLM获取最终回复
             if round == q.round-1 {
+                fmt.Printf("走到最后一轮了，调用LLM获取最终回复\n")
                 q.getFinalResponse(ctx, currentMessages, resp)
                 break
             }
@@ -429,7 +431,7 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
                 FinishFlag: false,
                 MessageID:  messageID,
                 Role:       choice.Delta.Role,
-                Content:    choice.Delta.Content,
+                Content:    "tt" + choice.Delta.Content,
                 Status:     MiddleIndex,
             }
         }
@@ -488,7 +490,7 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
         if _, exists := localRegistry.GetTool(toolCall.Function.Name); exists {
             fmt.Printf("[DEBUG] 调用本地工具: %s, 参数: %+v\n", toolCall.Function.Name, arguments)
 
-            result, err := localRegistry.ExecuteTool(ctx, toolCall.Function.Name, arguments)
+            result, err := localRegistry.ExecuteTool(ctx, toolCall.Function.Name, arguments, resp)
             if err != nil {
                 fmt.Printf("local tool execution failed, err: %v", err)
                 resp <- &LLMResponse{

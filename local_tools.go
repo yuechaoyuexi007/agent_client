@@ -1,15 +1,21 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"math/rand"
+	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
 // LocalToolFunc 本地工具函数类型
-type LocalToolFunc func(ctx context.Context, arguments map[string]interface{}) (interface{}, error)
+type LocalToolFunc func(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error)
 
 // LocalTool 本地工具定义
 type LocalTool struct {
@@ -57,13 +63,13 @@ func (r *LocalToolRegistry) ListTools() []*LocalTool {
 }
 
 // ExecuteTool 执行工具
-func (r *LocalToolRegistry) ExecuteTool(ctx context.Context, name string, arguments map[string]interface{}) (interface{}, error) {
+func (r *LocalToolRegistry) ExecuteTool(ctx context.Context, name string, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
 	tool, exists := r.GetTool(name)
 	if !exists {
 		return nil, fmt.Errorf("local tool %s not found", name)
 	}
 
-	return tool.Function(ctx, arguments)
+	return tool.Function(ctx, arguments, resp)
 }
 
 // registerBuiltinTools 注册内置工具
@@ -132,7 +138,7 @@ func (r *LocalToolRegistry) registerBuiltinTools() {
 	// 数学计算工具
 	r.RegisterTool(&LocalTool{
 		Name:        "math_calculator",
-		Description: "简单数学计算器，支持加减乘除运算",
+		Description: "简单数学计算器，支持加减乘除运算，但是仅支持两个数的运算",
 		Parameters: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -154,12 +160,105 @@ func (r *LocalToolRegistry) registerBuiltinTools() {
 		},
 		Function: mathCalculator,
 	})
+
+	// 专门的乘法工具
+	r.RegisterTool(&LocalTool{
+		Name:        "multiply_numbers",
+		Description: "专门用于乘法计算的工具，可以计算两个或多个数的乘积",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"numbers": map[string]interface{}{
+					"type":        "array",
+					"description": "要相乘的数字数组",
+					"items": map[string]interface{}{
+						"type": "number",
+					},
+					"minItems": 2,
+				},
+			},
+			"required": []string{"numbers"},
+		},
+		Function: multiplyNumbers,
+	})
+
+	// 文本润色工具
+	r.RegisterTool(&LocalTool{
+		Name:        "text_polish",
+		Description: "AI文本润色工具，可以优化文本的表达、语法和流畅性",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"input": map[string]interface{}{
+					"type":        "string",
+					"description": "需要润色的文本内容",
+				},
+			},
+			"required": []string{"input"},
+		},
+		Function: textPolish,
+	})
+
+	// 文本缩写工具
+	r.RegisterTool(&LocalTool{
+		Name:        "text_summarize",
+		Description: "AI文本缩写工具，可以将长文本压缩为简洁的摘要",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"input": map[string]interface{}{
+					"type":        "string",
+					"description": "需要缩写的文本内容",
+				},
+			},
+			"required": []string{"input"},
+		},
+		Function: textSummarize,
+	})
+
+	// 文本续写工具
+	r.RegisterTool(&LocalTool{
+		Name:        "text_continue",
+		Description: "AI文本续写工具，可以根据已有内容智能续写后续文本",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"input": map[string]interface{}{
+					"type":        "string",
+					"description": "需要续写的文本片段",
+				},
+				"full_text": map[string]interface{}{
+					"type":        "string",
+					"description": "完整的上下文文本",
+				},
+			},
+			"required": []string{"input", "full_text"},
+		},
+		Function: textContinue,
+	})
+
+	// 文本扩写工具
+	r.RegisterTool(&LocalTool{
+		Name:        "text_expand",
+		Description: "AI文本扩写工具，可以将简短的文本扩展为更详细的内容",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"input": map[string]interface{}{
+					"type":        "string",
+					"description": "需要扩写的文本内容",
+				},
+			},
+			"required": []string{"input"},
+		},
+		Function: textExpand,
+	})
 }
 
 // 工具实现函数
 
 // generateRandomNumber 生成随机数
-func generateRandomNumber(ctx context.Context, arguments map[string]interface{}) (interface{}, error) {
+func generateRandomNumber(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
 	minVal, ok := arguments["min"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: min")
@@ -199,7 +298,7 @@ func generateRandomNumber(ctx context.Context, arguments map[string]interface{})
 }
 
 // getCurrentTimestamp 获取当前时间戳
-func getCurrentTimestamp(ctx context.Context, arguments map[string]interface{}) (interface{}, error) {
+func getCurrentTimestamp(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
 	format := "rfc3339" // 默认格式
 	if f, ok := arguments["format"]; ok {
 		if s, ok := f.(string); ok {
@@ -231,7 +330,7 @@ func getCurrentTimestamp(ctx context.Context, arguments map[string]interface{}) 
 }
 
 // stringUtils 字符串处理工具
-func stringUtils(ctx context.Context, arguments map[string]interface{}) (interface{}, error) {
+func stringUtils(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
 	textVal, ok := arguments["text"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: text")
@@ -295,7 +394,7 @@ func stringUtils(ctx context.Context, arguments map[string]interface{}) (interfa
 }
 
 // mathCalculator 数学计算器
-func mathCalculator(ctx context.Context, arguments map[string]interface{}) (interface{}, error) {
+func mathCalculator(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
 	aVal, ok := arguments["a"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: a")
@@ -384,4 +483,336 @@ func convertToFloat(val interface{}) (float64, error) {
 	default:
 		return 0, fmt.Errorf("cannot convert %T to float64", val)
 	}
+}
+
+// multiplyNumbers 乘法计算工具
+func multiplyNumbers(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+	numbersVal, ok := arguments["numbers"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: numbers")
+	}
+
+	// 转换为数组
+	numbersArray, ok := numbersVal.([]interface{})
+	if !ok {
+		return nil, fmt.Errorf("numbers parameter must be an array")
+	}
+
+	if len(numbersArray) < 2 {
+		return nil, fmt.Errorf("at least 2 numbers are required for multiplication")
+	}
+
+	// 转换所有数字并计算乘积
+	result := 1.0
+	var convertedNumbers []float64
+
+	for i, numVal := range numbersArray {
+		num, err := convertToFloat(numVal)
+		if err != nil {
+			return nil, fmt.Errorf("invalid number at index %d: %v", i, err)
+		}
+		convertedNumbers = append(convertedNumbers, num)
+		result *= num
+	}
+
+	return map[string]interface{}{
+		"numbers": convertedNumbers,
+		"result":  result,
+		"count":   len(convertedNumbers),
+		"operation": "multiply",
+	}, nil
+}
+
+// 通用API调用函数和常量
+const (
+	VoiceCloudAPIBaseURL = "https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt"
+	VoiceCloudAPIKey     = "sk-EPFuMQ1rJpAV5GjlEI3LwQFncA5cmC3V"
+)
+
+// VoiceCloudRequest API请求结构
+type VoiceCloudRequest struct {
+	PromptID    string                 `json:"prompt_id"`
+	Stream      bool                   `json:"stream"`
+	PromptParam map[string]interface{} `json:"prompt_param"`
+}
+
+// VoiceCloudResponse API响应结构
+type VoiceCloudResponse struct {
+	Code    int                    `json:"code"`
+	Message string                 `json:"message"`
+	Data    map[string]interface{} `json:"data"`
+	Result  string                 `json:"result,omitempty"`
+}
+
+
+// StreamChunk 流式响应数据块
+type StreamChunk struct {
+	Choices []struct {
+		Delta struct {
+			Content string `json:"content"`
+			Role    string `json:"role"`
+		} `json:"delta"`
+		Index int `json:"index"`
+	} `json:"choices"`
+	Code    string `json:"code"`
+	Created int64  `json:"created"`
+	ID      string `json:"id"`
+	Message string `json:"message"`
+	Model   string `json:"model"`
+	Object  string `json:"object"`
+}
+
+// callVoiceCloudAPI 调用VoiceCloud API的流式函数
+func callVoiceCloudAPI(ctx context.Context, promptID string, promptParam map[string]interface{}, respChan chan<- *LLMResponse) (string, error) {
+	// 构建请求体
+	reqBody := VoiceCloudRequest{
+		PromptID:    promptID,
+		Stream:      true,
+		PromptParam: promptParam,
+	}
+
+	jsonData, err := json.Marshal(reqBody)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal request: %v", err)
+	}
+
+	// 创建HTTP请求
+	req, err := http.NewRequestWithContext(ctx, "POST", VoiceCloudAPIBaseURL, bytes.NewBuffer(jsonData))
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %v", err)
+	}
+
+	// 设置请求头
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+VoiceCloudAPIKey)
+	req.Header.Set("Accept", "text/event-stream")
+
+	// 发送请求
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("failed to send request: %v", err)
+	}
+	defer resp.Body.Close()
+
+	// 检查HTTP状态码
+	if resp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(resp.Body)
+		return "", fmt.Errorf("API request failed with status %d: %s", resp.StatusCode, string(respBody))
+	}
+
+	// 解析流式响应
+	var fullContent strings.Builder
+	scanner := bufio.NewScanner(resp.Body)
+
+	fmt.Printf("🔄 开始读取流式响应...\n")
+
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+
+		// 打印原始行（调试用）
+		// if line != "" {
+		// 	fmt.Printf("📥 收到数据: %s\n", line)
+		// }
+
+		// 检查是否是数据行
+		if strings.HasPrefix(line, "data: ") {
+			data := strings.TrimPrefix(line, "data: ")
+
+			// 检查是否结束
+			if data == "[DONE]" {
+				fmt.Printf("✅ 流式响应结束\n")
+				break
+			}
+
+			// 解析JSON数据
+			var chunk StreamChunk
+			if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+				fmt.Printf("❌ JSON解析失败: %v, 数据: %s\n", err, data)
+				continue
+			}
+
+			// 提取content内容
+			if len(chunk.Choices) > 0 && chunk.Choices[0].Delta.Content != "" {
+				content := chunk.Choices[0].Delta.Content
+				fmt.Printf("📝 提取内容: %s\n", content)
+				fullContent.WriteString(content)
+
+				// 实时发送到respChan通道
+				if respChan != nil {
+					respChan <- &LLMResponse{
+						Code:       0,
+						FinishFlag: false,
+						Content:    content,
+						Role:       "assistant",
+						Status:     1, // MiddleIndex
+					}
+				}
+			}
+		}
+	}
+
+	// 检查扫描错误
+	if err := scanner.Err(); err != nil {
+		fmt.Printf("❌ 流式读取错误: %v\n", err)
+		return "", fmt.Errorf("failed to read stream: %v", err)
+	}
+
+	result := fullContent.String()
+	fmt.Printf("🎯 最终结果长度: %d 字符\n", len(result))
+
+	if result == "" {
+		return "", fmt.Errorf("no content received from stream")
+	}
+
+	return result, nil
+}
+
+// 文本处理工具实现函数
+
+// textPolish 文本润色工具
+func textPolish(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+	inputVal, ok := arguments["input"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: input")
+	}
+
+	input, ok := inputVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("input parameter must be a string")
+	}
+
+	if input == "" {
+		return nil, fmt.Errorf("input text cannot be empty")
+	}
+
+	// 调用润色API（流式）
+	promptParam := map[string]interface{}{
+		"input": input,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1958069775634833409", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("text polish API call failed: %v", err)
+	}
+
+	return map[string]interface{}{
+		"original_text":  input,
+		"polished_text":  result,
+		"operation":      "polish",
+		"processed_at":   time.Now().Format(time.RFC3339),
+	}, nil
+}
+
+// textSummarize 文本缩写工具
+func textSummarize(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+	inputVal, ok := arguments["input"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: input")
+	}
+
+	input, ok := inputVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("input parameter must be a string")
+	}
+
+	if input == "" {
+		return nil, fmt.Errorf("input text cannot be empty")
+	}
+
+	// 调用缩写API（流式）
+	promptParam := map[string]interface{}{
+		"input": input,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1958071288239267841", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("text summarize API call failed: %v", err)
+	}
+
+	return map[string]interface{}{
+		"original_text":   input,
+		"summarized_text": result,
+		"operation":       "summarize",
+		"processed_at":    time.Now().Format(time.RFC3339),
+	}, nil
+}
+
+// textContinue 文本续写工具
+func textContinue(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+	inputVal, ok := arguments["input"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: input")
+	}
+
+	fullTextVal, ok := arguments["full_text"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: full_text")
+	}
+
+	input, ok := inputVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("input parameter must be a string")
+	}
+
+	fullText, ok := fullTextVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("full_text parameter must be a string")
+	}
+
+	if input == "" {
+		return nil, fmt.Errorf("input text cannot be empty")
+	}
+
+	if fullText == "" {
+		return nil, fmt.Errorf("full_text cannot be empty")
+	}
+
+	// 调用续写API（流式）
+	promptParam := map[string]interface{}{
+		"input":     input,
+		"full_text": fullText,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1958071784865832962", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("text continue API call failed: %v", err)
+	}
+
+	return map[string]interface{}{
+		"input_text":     input,
+		"full_text":      fullText,
+		"continued_text": result,
+		"operation":      "continue",
+		"processed_at":   time.Now().Format(time.RFC3339),
+	}, nil
+}
+
+// textExpand 文本扩写工具
+func textExpand(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+	inputVal, ok := arguments["input"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: input")
+	}
+
+	input, ok := inputVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("input parameter must be a string")
+	}
+
+	if input == "" {
+		return nil, fmt.Errorf("input text cannot be empty")
+	}
+
+	// 调用扩写API（流式）
+	promptParam := map[string]interface{}{
+		"input": input,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1958072362006257665", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("text expand API call failed: %v", err)
+	}
+
+	return result, nil
 }
