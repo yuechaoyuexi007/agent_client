@@ -200,7 +200,7 @@ func (q *OpenaiCli) ChatStreamWithPrompt(ctx context.Context, promptId string, p
     return resp, nil
 }
 
-func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessage, tools []*mcp.Session, localRegistry *LocalToolRegistry) (chan *LLMResponse, error) {
+func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessage, tools []*mcp.Session, localRegistry *LocalToolRegistry,is_tool_show bool) (chan *LLMResponse, error) {
     resp := make(chan *LLMResponse, 1024)
     SafeGo(ctx, func() {
         // 复制消息避免修改原始数组
@@ -234,7 +234,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
             }
 
             // 处理流式响应，可能带用工具，也可能不带有工具，涉及到模型对工具结果的解释或者描述
-            toolCalls, content, finished := q.processToolStream(ctx, stream, resp, round == 0)
+            toolCalls, content, finished := q.processToolStream(ctx, stream, resp, round == 0,is_tool_show)
 
             stream.Close()
 
@@ -388,7 +388,7 @@ func (q *OpenaiCli) convertToOpenAITools(tools []ToolInfo) []openai.Tool {
 }
 
 // processToolStream 处理流式响应并收集工具调用
-func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCompletionStream, resp chan *LLMResponse, isFirstRound bool) ([]openai.ToolCall, string, bool) {
+func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCompletionStream, resp chan *LLMResponse, isFirstRound bool,is_tool_show bool) ([]openai.ToolCall, string, bool) {
     var toolCalls []openai.ToolCall
     var content strings.Builder
     finished := false
@@ -462,10 +462,34 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
                 }
                 if deltaToolCall.Function.Name != "" {
                     toolCall.Function.Name = deltaToolCall.Function.Name
+                    // 流式返回工具名称
+                    if is_tool_show {
+                        resp <- &LLMResponse{
+                            Code:       0,
+                            FinishFlag: false,
+                            MessageID:  messageID,
+                            Role:       openai.ChatMessageRoleAssistant,
+                            Content:    fmt.Sprintf("🔧 调用工具: %s\n", deltaToolCall.Function.Name),
+                            Status:     MiddleIndex,
+                        }                        
+                    }
+                    
                 }
                 if deltaToolCall.Function.Arguments != "" {
                     toolCall.Function.Arguments += deltaToolCall.Function.Arguments
+                    // 流式返回工具参数增量
+                    if is_tool_show {
+                        resp <- &LLMResponse{
+                            Code:       0,
+                            FinishFlag: false,
+                            MessageID:  messageID,
+                            Role:       openai.ChatMessageRoleAssistant,
+                            Content:    deltaToolCall.Function.Arguments,
+                            Status:     MiddleIndex,
+                        }
+                    }                
                 }
+
             }
         }
     }

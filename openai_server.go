@@ -38,6 +38,7 @@ type ChatCompletionRequest struct {
 	PresencePenalty  float32                        `json:"presence_penalty,omitempty"`
 	Stop             []string                       `json:"stop,omitempty"`
 	User             string                         `json:"user,omitempty"`
+	IS_TOOL_SHOW     bool                           `json:"is_tool_show,omitempty"`
 }
 
 // ChatCompletionResponse OpenAI Chat Completion响应格式
@@ -151,6 +152,7 @@ func (s *OpenAICompatibleServer) chatCompletionsHandler(w http.ResponseWriter, r
 	}
 
 	var req ChatCompletionRequest
+
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		s.writeErrorResponse(w, http.StatusBadRequest, "invalid_request_error", "Invalid JSON in request body")
 		return
@@ -164,15 +166,20 @@ func (s *OpenAICompatibleServer) chatCompletionsHandler(w http.ResponseWriter, r
 
 	// 转换消息格式
 	messages := s.convertToLLMMessages(req.Messages)
-
+	is_tool_show := req.IS_TOOL_SHOW
+	if is_tool_show {
+		fmt.Printf("工具显示已启用\n")
+	} else {
+		fmt.Printf("工具显示未启用\n")
+	}
 	// 创建上下文
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-
+	
 	if req.Stream {
-		s.handleStreamingResponse(w, r, ctx, messages)
+		s.handleStreamingResponse(w, r, ctx, messages,is_tool_show)
 	} else {
-		s.handleNonStreamingResponse(w, r, ctx, messages)
+		s.handleNonStreamingResponse(w, r, ctx, messages,is_tool_show)
 	}
 }
 
@@ -204,9 +211,9 @@ func (s *OpenAICompatibleServer) convertToLLMMessages(messages []openai.ChatComp
 }
 
 // handleNonStreamingResponse 处理非流式响应
-func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []LLMMessage) {
+func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []LLMMessage,is_tool_show bool) {
 	// 调用流式聊天服务
-	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry)
+	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry,is_tool_show)
 	if err != nil {
 		s.writeErrorResponse(w, http.StatusInternalServerError, "internal_error", "Failed to process request")
 		return
@@ -271,7 +278,7 @@ func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWrite
 }
 
 // handleStreamingResponse 处理流式响应
-func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []LLMMessage) {
+func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []LLMMessage,is_tool_show bool) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -283,7 +290,7 @@ func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, 
 	}
 
 	// 调用流式聊天服务
-	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry)
+	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry,is_tool_show)
 	if err != nil {
 		s.writeErrorResponse(w, http.StatusInternalServerError, "internal_error", "Failed to process request")
 		return

@@ -253,6 +253,161 @@ func (r *LocalToolRegistry) registerBuiltinTools() {
 		},
 		Function: textExpand,
 	})
+
+	// 简历综合评分工具
+	r.RegisterTool(&LocalTool{
+		Name:        "resume_score",
+		Description: "简历综合评分工具，根据简历内容和岗位JD进行评分分析",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"resume": map[string]interface{}{
+					"type":        "string",
+					"description": "简历全文内容",
+				},
+				"name": map[string]interface{}{
+					"type":        "string",
+					"description": "求职岗位名称",
+				},
+				"JD": map[string]interface{}{
+					"type":        "string",
+					"description": "JD内容",
+				},
+			},
+			"required": []string{"resume", "name", "JD"},
+		},
+		Function: resumeScore,
+	})
+
+	// 简历建议工具
+	r.RegisterTool(&LocalTool{
+		Name:        "resume_advice",
+		Description: "简历建议工具，根据简历内容和用户圈选内容提供优化建议",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"resume": map[string]interface{}{
+					"type":        "string",
+					"description": "简历全文内容",
+				},
+				"underline": map[string]interface{}{
+					"type":        "string",
+					"description": "用户圈选内容，未选中时传入空字符串",
+					"default":     "",
+				},
+				"JD": map[string]interface{}{
+					"type":        "string",
+					"description": "JD内容",
+				},
+			},
+			"required": []string{"resume", "JD"},
+		},
+		Function: resumeAdvice,
+	})
+
+	// 简历润色工具
+	r.RegisterTool(&LocalTool{
+		Name:        "resume_polish",
+		Description: "简历润色工具，根据简历、JD、用户关注内容和优化建议进行润色修改",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"resume": map[string]interface{}{
+					"type":        "string",
+					"description": "简历全文内容",
+				},
+				"underline": map[string]interface{}{
+					"type":        "string",
+					"description": "待优化内容，用户圈选内容，未选中时传入空字符串",
+					"default":     "",
+				},
+				"JD": map[string]interface{}{
+					"type":        "string",
+					"description": "JD内容",
+				},
+				"suggestion": map[string]interface{}{
+					"type":        "string",
+					"description": "优化建议，没有时传入空字符串",
+					"default":     "",
+				},
+			},
+			"required": []string{"resume", "JD"},
+		},
+		Function: resumePolish,
+	})
+
+	// 简历模拟面试工具
+	r.RegisterTool(&LocalTool{
+		Name:        "resume_interview",
+		Description: "简历模拟面试工具，根据简历内容和圈选范围生成面试题",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"resume": map[string]interface{}{
+					"type":        "string",
+					"description": "简历全文内容",
+				},
+				"underline": map[string]interface{}{
+					"type":        "string",
+					"description": "出题范围，用户圈选内容，未选中时传入空字符串",
+					"default":     "",
+				},
+				"JD": map[string]interface{}{
+					"type":        "string",
+					"description": "JD内容",
+				},
+				"query": map[string]interface{}{
+					"type":        "string",
+					"description": "用户需求",
+				},
+			},
+			"required": []string{"resume", "JD", "query"},
+		},
+		Function: resumeInterview,
+	})
+
+	// 简历生成工具
+	r.RegisterTool(&LocalTool{
+		Name:        "resume_generate",
+		Description: "简历生成工具，根据用户需求生成简历内容",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"query": map[string]interface{}{
+					"type":        "string",
+					"description": "用户需求",
+				},
+				"JD": map[string]interface{}{
+					"type":        "string",
+					"description": "JD内容，没有时传入空字符串",
+					"default":     "",
+				},
+			},
+			"required": []string{"query"},
+		},
+		Function: resumeGenerate,
+	})
+
+	// 简历全局润色工具
+	r.RegisterTool(&LocalTool{
+		Name:        "resume_global_polish",
+		Description: "简历全局润色工具，对整份简历进行全面优化",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"resume": map[string]interface{}{
+					"type":        "string",
+					"description": "简历信息",
+				},
+				"JD": map[string]interface{}{
+					"type":        "string",
+					"description": "JD信息",
+				},
+			},
+			"required": []string{"resume", "JD"},
+		},
+		Function: resumeGlobalPolish,
+	})
 }
 
 // 工具实现函数
@@ -803,6 +958,303 @@ func textExpand(ctx context.Context, arguments map[string]interface{}, resp chan
 	result, err := callVoiceCloudAPI(ctx, "1958072362006257665", promptParam, resp)
 	if err != nil {
 		return nil, fmt.Errorf("text expand API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// 简历相关工具实现函数
+
+// resumeScore 简历综合评分工具
+func resumeScore(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+	resumeVal, ok := arguments["resume"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: resume")
+	}
+
+	nameVal, ok := arguments["name"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: name")
+	}
+
+	jdVal, ok := arguments["JD"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: JD")
+	}
+
+	resume, ok := resumeVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("resume parameter must be a string")
+	}
+
+	name, ok := nameVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("name parameter must be a string")
+	}
+
+	jd, ok := jdVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("JD parameter must be a string")
+	}
+
+	if resume == "" || name == "" || jd == "" {
+		return nil, fmt.Errorf("resume, name, and JD cannot be empty")
+	}
+
+	// 调用简历综合评分API（流式）
+	promptParam := map[string]interface{}{
+		"resume": resume,
+		"name":   name,
+		"JD":     jd,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1958701073663565826", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("resume score API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// resumeAdvice 简历建议工具
+func resumeAdvice(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+	resumeVal, ok := arguments["resume"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: resume")
+	}
+
+	jdVal, ok := arguments["JD"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: JD")
+	}
+
+	resume, ok := resumeVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("resume parameter must be a string")
+	}
+
+	jd, ok := jdVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("JD parameter must be a string")
+	}
+
+	// 可选参数 underline，默认为空字符串
+	underline := ""
+	if underlineVal, ok := arguments["underline"]; ok {
+		if u, ok := underlineVal.(string); ok {
+			underline = u
+		}
+	}
+
+	if resume == "" || jd == "" {
+		return nil, fmt.Errorf("resume and JD cannot be empty")
+	}
+
+	// 调用简历建议API（流式）
+	promptParam := map[string]interface{}{
+		"resume":    resume,
+		"underline": underline,
+		"JD":        jd,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1958701683431481346", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("resume advice API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// resumePolish 简历润色工具
+func resumePolish(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+	resumeVal, ok := arguments["resume"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: resume")
+	}
+
+	jdVal, ok := arguments["JD"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: JD")
+	}
+
+	resume, ok := resumeVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("resume parameter must be a string")
+	}
+
+	jd, ok := jdVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("JD parameter must be a string")
+	}
+
+	// 可选参数，默认为空字符串
+	underline := ""
+	if underlineVal, ok := arguments["underline"]; ok {
+		if u, ok := underlineVal.(string); ok {
+			underline = u
+		}
+	}
+
+	suggestion := ""
+	if suggestionVal, ok := arguments["suggestion"]; ok {
+		if s, ok := suggestionVal.(string); ok {
+			suggestion = s
+		}
+	}
+
+	if resume == "" || jd == "" {
+		return nil, fmt.Errorf("resume and JD cannot be empty")
+	}
+
+	// 调用简历润色API（流式）
+	promptParam := map[string]interface{}{
+		"resume":     resume,
+		"underline":  underline,
+		"JD":         jd,
+		"suggestion": suggestion,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1958702301919354881", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("resume polish API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// resumeInterview 简历模拟面试工具
+func resumeInterview(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+	resumeVal, ok := arguments["resume"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: resume")
+	}
+
+	jdVal, ok := arguments["JD"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: JD")
+	}
+
+	queryVal, ok := arguments["query"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: query")
+	}
+
+	resume, ok := resumeVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("resume parameter must be a string")
+	}
+
+	jd, ok := jdVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("JD parameter must be a string")
+	}
+
+	query, ok := queryVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("query parameter must be a string")
+	}
+
+	// 可选参数 underline，默认为空字符串
+	underline := ""
+	if underlineVal, ok := arguments["underline"]; ok {
+		if u, ok := underlineVal.(string); ok {
+			underline = u
+		}
+	}
+
+	if resume == "" || jd == "" || query == "" {
+		return nil, fmt.Errorf("resume, JD, and query cannot be empty")
+	}
+
+	// 调用简历模拟面试API（流式）
+	promptParam := map[string]interface{}{
+		"resume":    resume,
+		"underline": underline,
+		"JD":        jd,
+		"query":     query,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1958703258505879554", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("resume interview API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// resumeGenerate 简历生成工具
+func resumeGenerate(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+	queryVal, ok := arguments["query"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: query")
+	}
+
+	query, ok := queryVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("query parameter must be a string")
+	}
+
+	// 可选参数 JD，默认为空字符串
+	jd := ""
+	if jdVal, ok := arguments["JD"]; ok {
+		if j, ok := jdVal.(string); ok {
+			jd = j
+		}
+	}
+
+	if query == "" {
+		return nil, fmt.Errorf("query cannot be empty")
+	}
+
+	// 调用简历生成API（流式）
+	promptParam := map[string]interface{}{
+		"query": query,
+		"JD":    jd,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1960161889898242050", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("resume generate API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// resumeGlobalPolish 简历全局润色工具
+func resumeGlobalPolish(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+	resumeVal, ok := arguments["resume"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: resume")
+	}
+
+	jdVal, ok := arguments["JD"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: JD")
+	}
+
+	resume, ok := resumeVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("resume parameter must be a string")
+	}
+
+	jd, ok := jdVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("JD parameter must be a string")
+	}
+
+	if resume == "" || jd == "" {
+		return nil, fmt.Errorf("resume and JD cannot be empty")
+	}
+
+	// 调用简历全局润色API（流式）
+	promptParam := map[string]interface{}{
+		"resume": resume,
+		"JD":     jd,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1960162427423465473", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("resume global polish API call failed: %v", err)
 	}
 
 	return result, nil
