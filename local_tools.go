@@ -12,10 +12,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"agent_client/common"
 )
 
 // LocalToolFunc 本地工具函数类型
-type LocalToolFunc func(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error)
+type LocalToolFunc func(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error)
 
 // LocalTool 本地工具定义
 type LocalTool struct {
@@ -63,7 +65,7 @@ func (r *LocalToolRegistry) ListTools() []*LocalTool {
 }
 
 // ExecuteTool 执行工具
-func (r *LocalToolRegistry) ExecuteTool(ctx context.Context, name string, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func (r *LocalToolRegistry) ExecuteTool(ctx context.Context, name string, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	tool, exists := r.GetTool(name)
 	if !exists {
 		return nil, fmt.Errorf("local tool %s not found", name)
@@ -413,7 +415,7 @@ func (r *LocalToolRegistry) registerBuiltinTools() {
 // 工具实现函数
 
 // generateRandomNumber 生成随机数
-func generateRandomNumber(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func generateRandomNumber(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	minVal, ok := arguments["min"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: min")
@@ -453,7 +455,7 @@ func generateRandomNumber(ctx context.Context, arguments map[string]interface{},
 }
 
 // getCurrentTimestamp 获取当前时间戳
-func getCurrentTimestamp(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func getCurrentTimestamp(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	format := "rfc3339" // 默认格式
 	if f, ok := arguments["format"]; ok {
 		if s, ok := f.(string); ok {
@@ -485,7 +487,7 @@ func getCurrentTimestamp(ctx context.Context, arguments map[string]interface{}, 
 }
 
 // stringUtils 字符串处理工具
-func stringUtils(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func stringUtils(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	textVal, ok := arguments["text"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: text")
@@ -549,7 +551,7 @@ func stringUtils(ctx context.Context, arguments map[string]interface{}, resp cha
 }
 
 // mathCalculator 数学计算器
-func mathCalculator(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func mathCalculator(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	aVal, ok := arguments["a"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: a")
@@ -641,7 +643,7 @@ func convertToFloat(val interface{}) (float64, error) {
 }
 
 // multiplyNumbers 乘法计算工具
-func multiplyNumbers(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func multiplyNumbers(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	numbersVal, ok := arguments["numbers"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: numbers")
@@ -718,7 +720,7 @@ type StreamChunk struct {
 }
 
 // callVoiceCloudAPI 调用VoiceCloud API的流式函数
-func callVoiceCloudAPI(ctx context.Context, promptID string, promptParam map[string]interface{}, respChan chan<- *LLMResponse) (string, error) {
+func callVoiceCloudAPI(ctx context.Context, promptID string, promptParam map[string]interface{}, respChan chan<- *common.LLMResponse) (string, error) {
 	// 构建请求体
 	reqBody := VoiceCloudRequest{
 		PromptID:    promptID,
@@ -795,7 +797,7 @@ func callVoiceCloudAPI(ctx context.Context, promptID string, promptParam map[str
 
 				// 实时发送到respChan通道
 				if respChan != nil {
-					respChan <- &LLMResponse{
+					respChan <- &common.LLMResponse{
 						Code:       0,
 						FinishFlag: false,
 						Content:    content,
@@ -826,7 +828,7 @@ func callVoiceCloudAPI(ctx context.Context, promptID string, promptParam map[str
 // 文本处理工具实现函数
 
 // textPolish 文本润色工具
-func textPolish(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func textPolish(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	inputVal, ok := arguments["input"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: input")
@@ -855,7 +857,7 @@ func textPolish(ctx context.Context, arguments map[string]interface{}, resp chan
 }
 
 // textSummarize 文本缩写工具
-func textSummarize(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func textSummarize(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	inputVal, ok := arguments["input"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: input")
@@ -884,7 +886,7 @@ func textSummarize(ctx context.Context, arguments map[string]interface{}, resp c
 }
 
 // textContinue 文本续写工具
-func textContinue(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func textContinue(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	inputVal, ok := arguments["input"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: input")
@@ -935,7 +937,7 @@ func textContinue(ctx context.Context, arguments map[string]interface{}, resp ch
 }
 
 // textExpand 文本扩写工具
-func textExpand(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func textExpand(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	inputVal, ok := arguments["input"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: input")
@@ -966,7 +968,7 @@ func textExpand(ctx context.Context, arguments map[string]interface{}, resp chan
 // 简历相关工具实现函数
 
 // resumeScore 简历综合评分工具
-func resumeScore(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func resumeScore(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	resumeVal, ok := arguments["resume"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: resume")
@@ -1017,7 +1019,7 @@ func resumeScore(ctx context.Context, arguments map[string]interface{}, resp cha
 }
 
 // resumeAdvice 简历建议工具
-func resumeAdvice(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func resumeAdvice(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	resumeVal, ok := arguments["resume"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: resume")
@@ -1066,7 +1068,7 @@ func resumeAdvice(ctx context.Context, arguments map[string]interface{}, resp ch
 }
 
 // resumePolish 简历润色工具
-func resumePolish(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func resumePolish(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	resumeVal, ok := arguments["resume"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: resume")
@@ -1123,7 +1125,7 @@ func resumePolish(ctx context.Context, arguments map[string]interface{}, resp ch
 }
 
 // resumeInterview 简历模拟面试工具
-func resumeInterview(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func resumeInterview(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	resumeVal, ok := arguments["resume"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: resume")
@@ -1183,7 +1185,7 @@ func resumeInterview(ctx context.Context, arguments map[string]interface{}, resp
 }
 
 // resumeGenerate 简历生成工具
-func resumeGenerate(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func resumeGenerate(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	queryVal, ok := arguments["query"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: query")
@@ -1221,7 +1223,7 @@ func resumeGenerate(ctx context.Context, arguments map[string]interface{}, resp 
 }
 
 // resumeGlobalPolish 简历全局润色工具
-func resumeGlobalPolish(ctx context.Context, arguments map[string]interface{}, resp chan<- *LLMResponse) (interface{}, error) {
+func resumeGlobalPolish(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
 	resumeVal, ok := arguments["resume"]
 	if !ok {
 		return nil, fmt.Errorf("missing required parameter: resume")

@@ -8,6 +8,7 @@ import (
     "io"
     "strings"
 
+    "agent_client/common"
     "agent_client/mcp"
 
     "github.com/google/uuid"
@@ -30,7 +31,7 @@ func NewOpenaiCli() *OpenaiCli {
     }
 }
 
-func (q *OpenaiCli) Chat(ctx context.Context, messages []LLMMessage, temp float64) (res *LLMResponse, err error) {
+func (q *OpenaiCli) Chat(ctx context.Context, messages []common.LLMMessage, temp float64) (res *common.LLMResponse, err error) {
     chatMessages := LLMMessagesToOpenAIChatCompletionMessages(messages)
     resp, err := q.client.CreateChatCompletion(ctx, openai.ChatCompletionRequest{
         Model:       q.model,
@@ -41,13 +42,13 @@ func (q *OpenaiCli) Chat(ctx context.Context, messages []LLMMessage, temp float6
         return nil, fmt.Errorf("Qwen7B.Chat error: %w", err)
     }
     if len(resp.Choices) == 0 {
-        return &LLMResponse{
+        return &common.LLMResponse{
             Code:       -1,
             FinishFlag: true,
             Content:    "",
-            Status:     LastIndex,
+            Status:     common.LastIndex,
             SID:        resp.ID,
-            Usage: &Usage{
+            Usage: &common.Usage{
                 QuestionTokens:   0,
                 PromptTokens:     resp.Usage.PromptTokens,
                 CompletionTokens: resp.Usage.CompletionTokens,
@@ -56,13 +57,13 @@ func (q *OpenaiCli) Chat(ctx context.Context, messages []LLMMessage, temp float6
         }, nil
     }
 
-    return &LLMResponse{
+    return &common.LLMResponse{
         Code:       0,
         FinishFlag: true,
         Content:    resp.Choices[0].Message.Content,
-        Status:     LastIndex,
+        Status:     common.LastIndex,
         SID:        resp.ID,
-        Usage: &Usage{
+        Usage: &common.Usage{
             QuestionTokens:   0,
             PromptTokens:     resp.Usage.PromptTokens,
             CompletionTokens: resp.Usage.CompletionTokens,
@@ -71,8 +72,8 @@ func (q *OpenaiCli) Chat(ctx context.Context, messages []LLMMessage, temp float6
     }, nil
 }
 
-func (q *OpenaiCli) ChatStream(ctx context.Context, messages []LLMMessage, temp float64) (chan *LLMResponse, error) {
-    resp := make(chan *LLMResponse, 1024)
+func (q *OpenaiCli) ChatStream(ctx context.Context, messages []common.LLMMessage, temp float64) (chan *common.LLMResponse, error) {
+    resp := make(chan *common.LLMResponse, 1024)
     SafeGo(ctx, func() {
         var err error
         code := new(int)
@@ -85,7 +86,7 @@ func (q *OpenaiCli) ChatStream(ctx context.Context, messages []LLMMessage, temp 
             Stream:      true,
         })
         if err != nil {
-            resp <- &LLMResponse{Code: 1, FinishFlag: true}
+            resp <- &common.LLMResponse{Code: 1, FinishFlag: true}
             return
         }
         defer func(stream *openai.ChatCompletionStream) {
@@ -97,25 +98,25 @@ func (q *OpenaiCli) ChatStream(ctx context.Context, messages []LLMMessage, temp 
         for {
             response, err := stream.Recv()
             if errors.Is(err, io.EOF) {
-                resp <- &LLMResponse{Code: 0, FinishFlag: true}
+                resp <- &common.LLMResponse{Code: 0, FinishFlag: true}
                 return
             }
             if err != nil {
                 *code = 1
-                resp <- &LLMResponse{Code: 1, FinishFlag: true}
+                resp <- &common.LLMResponse{Code: 1, FinishFlag: true}
                 return
             }
             if len(response.Choices) == 0 || len(response.Choices[0].Delta.Content) == 0 {
                 // fmt.PrintF("Qwen7B.ChatStream response.Choices is empty, response:%+v", response)
                 continue
             }
-            resp <- &LLMResponse{Code: 0, FinishFlag: false, Content: response.Choices[0].Delta.Content}
+            resp <- &common.LLMResponse{Code: 0, FinishFlag: false, Content: response.Choices[0].Delta.Content}
         }
     })
     return resp, nil
 }
 
-func (q *OpenaiCli) ChatWithPrompt(ctx context.Context, promptId string, promptParam map[string]any) (*LLMResponse, error) {
+func (q *OpenaiCli) ChatWithPrompt(ctx context.Context, promptId string, promptParam map[string]any) (*common.LLMResponse, error) {
     var err error
     code := new(int)
     *code = 0
@@ -130,13 +131,13 @@ func (q *OpenaiCli) ChatWithPrompt(ctx context.Context, promptId string, promptP
     }
     if len(resp.Choices) == 0 {
         *code = 1
-        return &LLMResponse{
+        return &common.LLMResponse{
             Code:       1,
             FinishFlag: true,
             Content:    "",
-            Status:     LastIndex,
+            Status:     common.LastIndex,
             SID:        resp.ID,
-            Usage: &Usage{
+            Usage: &common.Usage{
                 QuestionTokens:   0,
                 PromptTokens:     resp.Usage.PromptTokens,
                 CompletionTokens: resp.Usage.CompletionTokens,
@@ -144,13 +145,13 @@ func (q *OpenaiCli) ChatWithPrompt(ctx context.Context, promptId string, promptP
             },
         }, nil
     }
-    return &LLMResponse{
+    return &common.LLMResponse{
         Code:       0,
         FinishFlag: true,
         Content:    resp.Choices[0].Message.Content,
-        Status:     LastIndex,
+        Status:     common.LastIndex,
         SID:        resp.ID,
-        Usage: &Usage{
+        Usage: &common.Usage{
             QuestionTokens:   0,
             PromptTokens:     resp.Usage.PromptTokens,
             CompletionTokens: resp.Usage.CompletionTokens,
@@ -159,8 +160,8 @@ func (q *OpenaiCli) ChatWithPrompt(ctx context.Context, promptId string, promptP
     }, nil
 }
 
-func (q *OpenaiCli) ChatStreamWithPrompt(ctx context.Context, promptId string, promptParam map[string]any) (chan *LLMResponse, error) {
-    resp := make(chan *LLMResponse, 1024)
+func (q *OpenaiCli) ChatStreamWithPrompt(ctx context.Context, promptId string, promptParam map[string]any) (chan *common.LLMResponse, error) {
+    resp := make(chan *common.LLMResponse, 1024)
     SafeGo(ctx, func() {
         var err error
         code := new(int)
@@ -171,7 +172,7 @@ func (q *OpenaiCli) ChatStreamWithPrompt(ctx context.Context, promptId string, p
             PromptParam: promptParam,
         })
         if err != nil {
-            resp <- &LLMResponse{Code: 1, FinishFlag: true}
+            resp <- &common.LLMResponse{Code: 1, FinishFlag: true}
             return
         }
         defer func(stream *openai.ChatCompletionStream) {
@@ -183,28 +184,28 @@ func (q *OpenaiCli) ChatStreamWithPrompt(ctx context.Context, promptId string, p
         for {
             response, err := stream.Recv()
             if errors.Is(err, io.EOF) {
-                resp <- &LLMResponse{Code: 0, FinishFlag: true}
+                resp <- &common.LLMResponse{Code: 0, FinishFlag: true}
                 return
             }
             if err != nil {
                 *code = 1
-                resp <- &LLMResponse{Code: 1, FinishFlag: true}
+                resp <- &common.LLMResponse{Code: 1, FinishFlag: true}
                 return
             }
             if len(response.Choices) == 0 || len(response.Choices[0].Delta.Content) == 0 {
                 continue
             }
-            resp <- &LLMResponse{Code: 0, FinishFlag: false, Content: response.Choices[0].Delta.Content, ReasoningContent: response.Choices[0].Delta.ReasoningContent}
+            resp <- &common.LLMResponse{Code: 0, FinishFlag: false, Content: response.Choices[0].Delta.Content, ReasoningContent: response.Choices[0].Delta.ReasoningContent}
         }
     })
     return resp, nil
 }
 
-func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessage, tools []*mcp.Session, localRegistry *LocalToolRegistry,is_tool_show bool) (chan *LLMResponse, error) {
-    resp := make(chan *LLMResponse, 1024)
+func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.LLMMessage, tools []*mcp.Session, localRegistry *LocalToolRegistry,is_tool_show bool) (chan *common.LLMResponse, error) {
+    resp := make(chan *common.LLMResponse, 1024)
     SafeGo(ctx, func() {
         // 复制消息避免修改原始数组
-        currentMessages := make([]LLMMessage, len(messages))
+        currentMessages := make([]common.LLMMessage, len(messages))
         copy(currentMessages, messages)
 
         // 收集所有可用工具
@@ -229,7 +230,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
             })
 
             if err != nil {
-                resp <- &LLMResponse{Code: 1, FinishFlag: true, Role: openai.ChatMessageRoleAssistant}
+                resp <- &common.LLMResponse{Code: 1, FinishFlag: true, Role: openai.ChatMessageRoleAssistant}
                 return
             }
 
@@ -241,13 +242,13 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
             // 如果没有工具调用，结束循环
             if len(toolCalls) == 0 {
                 if !finished {
-                    resp <- &LLMResponse{Code: 0, FinishFlag: false, Role: openai.ChatMessageRoleAssistant}
+                    resp <- &common.LLMResponse{Code: 0, FinishFlag: false, Role: openai.ChatMessageRoleAssistant}
                 }
                 break
             }
 
             // 添加助手消息（包含工具调用）
-            assistantMsg := LLMMessage{
+            assistantMsg := common.LLMMessage{
                 Role:      openai.ChatMessageRoleAssistant,
                 Content:   content,
                 ToolCalls: toolCalls,
@@ -266,7 +267,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
                 }
 
                 // 添加工具结果消息
-                toolResultMsg := LLMMessage{
+                toolResultMsg := common.LLMMessage{
                     Role:       openai.ChatMessageRoleTool,
                     Content:    result,
                     Name:       toolCall.Function.Name,
@@ -278,7 +279,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
 
             // 如果没有成功执行任何工具，结束循环
             if !toolResultAdded {
-                resp <- &LLMResponse{Code: 0, FinishFlag: false, Role: openai.ChatMessageRoleAssistant} // todo False
+                resp <- &common.LLMResponse{Code: 0, FinishFlag: false, Role: openai.ChatMessageRoleAssistant} // todo False
                 break
             }
 
@@ -290,7 +291,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []LLMMessa
             }
         }
 
-        resp <- &LLMResponse{Code: 0, FinishFlag: true, Role: openai.ChatMessageRoleAssistant}
+        resp <- &common.LLMResponse{Code: 0, FinishFlag: true, Role: openai.ChatMessageRoleAssistant}
     })
     return resp, nil
 }
@@ -388,7 +389,7 @@ func (q *OpenaiCli) convertToOpenAITools(tools []ToolInfo) []openai.Tool {
 }
 
 // processToolStream 处理流式响应并收集工具调用
-func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCompletionStream, resp chan *LLMResponse, isFirstRound bool,is_tool_show bool) ([]openai.ToolCall, string, bool) {
+func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCompletionStream, resp chan *common.LLMResponse, isFirstRound bool,is_tool_show bool) ([]openai.ToolCall, string, bool) {
     var toolCalls []openai.ToolCall
     var content strings.Builder
     finished := false
@@ -402,7 +403,7 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
 
         if err != nil {
             fmt.Printf("ChatStreamWithTools stream error:%s", err.Error())
-            resp <- &LLMResponse{Code: 1, FinishFlag: false, Role: openai.ChatMessageRoleAssistant}
+            resp <- &common.LLMResponse{Code: 1, FinishFlag: false, Role: openai.ChatMessageRoleAssistant}
             return nil, "", true
         }
 
@@ -413,13 +414,13 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
         choice := response.Choices[0]
 
         if len(choice.Delta.ReasoningContent) > 0 {
-            resp <- &LLMResponse{
+            resp <- &common.LLMResponse{
                 Code:             0,
                 FinishFlag:       false,
                 Role:             choice.Delta.Role,
                 MessageID:        messageID,
                 ReasoningContent: choice.Delta.ReasoningContent,
-                Status:           MiddleIndex,
+                Status:           common.MiddleIndex,
             }
         }
         // 处理内容
@@ -427,13 +428,13 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
             if isFirstRound {
                 content.WriteString(choice.Delta.Content)
                 // 流式输出内容
-                resp <- &LLMResponse{
+                resp <- &common.LLMResponse{
                     Code:       0,
                     FinishFlag: false,
                     MessageID:  messageID,
                     Role:       choice.Delta.Role,
                     Content:    choice.Delta.Content,
-                    Status:     MiddleIndex,
+                    Status:     common.MiddleIndex,
                 }
             } else {
                 break // 如果有内容,并且不是第一轮，说明不再调用工具了，直接返回，不要模型对工具的解释，这对工具的要求就比较高了
@@ -464,13 +465,13 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
                     toolCall.Function.Name = deltaToolCall.Function.Name
                     // 流式返回工具名称
                     if is_tool_show {
-                        resp <- &LLMResponse{
+                        resp <- &common.LLMResponse{
                             Code:       0,
                             FinishFlag: false,
                             MessageID:  messageID,
                             Role:       openai.ChatMessageRoleAssistant,
                             Content:    fmt.Sprintf("🔧 调用工具: %s\n", deltaToolCall.Function.Name),
-                            Status:     MiddleIndex,
+                            Status:     common.MiddleIndex,
                         }                        
                     }
                     
@@ -479,13 +480,13 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
                     toolCall.Function.Arguments += deltaToolCall.Function.Arguments
                     // 流式返回工具参数增量
                     if is_tool_show {
-                        resp <- &LLMResponse{
+                        resp <- &common.LLMResponse{
                             Code:       0,
                             FinishFlag: false,
                             MessageID:  messageID,
                             Role:       openai.ChatMessageRoleAssistant,
                             Content:    deltaToolCall.Function.Arguments,
-                            Status:     MiddleIndex,
+                            Status:     common.MiddleIndex,
                         }
                     }                
                 }
@@ -494,19 +495,19 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
         }
     }
     // 返回最终结果
-    resp <- &LLMResponse{
+    resp <- &common.LLMResponse{
         Code:       0,
         FinishFlag: false,
         MessageID:  messageID,
         Role:       openai.ChatMessageRoleAssistant,
         ToolCalls:  toolCalls,
-        Status:     MiddleIndex,
+        Status:     common.MiddleIndex,
     }
     return toolCalls, content.String(), finished
 }
 
 // executeToolCall 执行工具调用
-func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCall, tools []*mcp.Session, localRegistry *LocalToolRegistry, resp chan *LLMResponse) (string, error) {
+func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCall, tools []*mcp.Session, localRegistry *LocalToolRegistry, resp chan *common.LLMResponse) (string, error) {
     // 解析工具参数
     messageID := uuid.New().String()
     var arguments map[string]interface{}
@@ -522,14 +523,14 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
             result, err := localRegistry.ExecuteTool(ctx, toolCall.Function.Name, arguments, resp)
             if err != nil {
                 fmt.Printf("local tool execution failed, err: %v", err)
-                resp <- &LLMResponse{
+                resp <- &common.LLMResponse{
                     Code:       1,
                     FinishFlag: false,
                     Role:       openai.ChatMessageRoleUser,
                     MessageID:  messageID,
                     ToolCallID: toolCall.ID,
                     Content:    fmt.Sprintf("本地工具执行失败: %v", err),
-                    Status:     MiddleIndex,
+                    Status:     common.MiddleIndex,
                 }
                 return "", err
             }
@@ -578,7 +579,7 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
     // 调用工具
     fmt.Printf("[DEBUG] 调用工具: %s, 参数: %+v\n", toolCall.Function.Name, arguments)
     // 可以把resp传进去，结合那边的scanner就可以实现流式了
-    result, _, err := targetSession.CallTool(ctx, toolCall.Function.Name, arguments)
+    result, _, err := targetSession.CallTool(ctx, toolCall.Function.Name, arguments, resp)
     if err != nil {
         fmt.Printf("tool execution failed, err: %v", err)
         return "", fmt.Errorf("tool execution failed: %w", err)
@@ -609,26 +610,26 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
                 }
             }
         }
-        resp <- &LLMResponse{
+        resp <- &common.LLMResponse{
             Code:       0,
             FinishFlag: false,
             Role:       openai.ChatMessageRoleTool,
             MessageID:  messageID,
             Content:    resultText.String(),
             ToolCallID: toolCall.ID,
-            Status:     MiddleIndex,
+            Status:     common.MiddleIndex,
         }
         return resultText.String(), nil
     } else {
         // 为空时返回空的
-        resp <- &LLMResponse{
+        resp <- &common.LLMResponse{
             Code:       0,
             FinishFlag: false,
             Role:       openai.ChatMessageRoleTool,
             MessageID:  messageID,
             Content:    "",
             ToolCallID: toolCall.ID,
-            Status:     MiddleIndex,
+            Status:     common.MiddleIndex,
         }
     }
 
@@ -637,7 +638,7 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
 }
 
 // getFinalResponse 获取最终回复
-func (q *OpenaiCli) getFinalResponse(ctx context.Context, messages []LLMMessage, resp chan *LLMResponse) {
+func (q *OpenaiCli) getFinalResponse(ctx context.Context, messages []common.LLMMessage, resp chan *common.LLMResponse) {
     messageID := uuid.New().String()
     chatMessages := LLMMessagesToOpenAIChatCompletionMessages(messages)
 
@@ -673,14 +674,14 @@ func (q *OpenaiCli) getFinalResponse(ctx context.Context, messages []LLMMessage,
             continue
         }
 
-        resp <- &LLMResponse{
+        resp <- &common.LLMResponse{
             Code:       0,
             FinishFlag: false,
             MessageID:  messageID,
 
             Role:    response.Choices[0].Delta.Role,
             Content: response.Choices[0].Delta.Content,
-            Status:  MiddleIndex,
+            Status:  common.MiddleIndex,
         }
     }
 }

@@ -13,6 +13,8 @@ import (
     "strings"
     "sync"
     "time"
+    "github.com/google/uuid"
+    "agent_client/common"
 )
 
 // MCPTransport 传输类型
@@ -877,7 +879,7 @@ type CallToolParam struct {
 }
 
 // CallTool 调用工具
-func (s *Session) CallTool(ctx context.Context, name string, arguments map[string]interface{}) (*ToolResult, *CallToolParam, error) {
+func (s *Session) CallTool(ctx context.Context, name string, arguments map[string]interface{}, resp chan *common.LLMResponse) (*ToolResult, *CallToolParam, error) {
     s.mu.RLock()
     if !s.connected {
         s.mu.RUnlock()
@@ -892,7 +894,7 @@ func (s *Session) CallTool(ctx context.Context, name string, arguments map[strin
     // 根据传输类型处理工具调用
     switch transport {
     case TransportHTTPStream, TransportSSE, TransportHTTP:
-        result, err = s.callToolHTTP(ctx, name, arguments)
+        result, err = s.callToolHTTP(ctx, name, arguments, resp)
     default:
         // 其他传输类型的简化实现
         result = &ToolResult{
@@ -917,7 +919,7 @@ func (s *Session) CallTool(ctx context.Context, name string, arguments map[strin
 }
 
 // callToolHTTP 通过HTTP调用工具
-func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[string]interface{}) (*ToolResult, error) {
+func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[string]interface{}, respO chan *common.LLMResponse) (*ToolResult, error) {
     // 构建请求数据
     reqData := map[string]interface{}{
         "jsonrpc": "2.0",
@@ -1023,7 +1025,16 @@ func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[s
             if method, ok := eventData["method"].(string); ok && method == "notifications/message" {
                 if params, ok := eventData["params"].(map[string]interface{}); ok {
                     if data, ok := params["data"].(string); ok {
-                        fmt.Printf("[TIMING] 🔄 [%s] 进度更新: %s\n", time.Now().Format("15:04:05.000"), data)
+                        // 发送进度消息到respO通道
+                        respO <- &common.LLMResponse{
+                            Code:             0,
+                            FinishFlag:       false,
+                            Role:             "assistant",
+                            MessageID:        uuid.New().String(),
+                            Content:          data,
+                            Status:           common.MiddleIndex,
+                        }
+                        // fmt.Printf("[TIMING] 🔄 [%s] 进度更新: %s\n", time.Now().Format("15:04:05.000"), data)
                     }
                 }
                 continue
@@ -1032,7 +1043,7 @@ func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[s
             // 检查是否是工具调用结果
             if _, hasResult := eventData["result"]; hasResult {
                 if _, hasId := eventData["id"]; hasId {
-                    fmt.Printf("[TIMING] ✅ [%s] 工具结果: 收到最终结果\n", time.Now().Format("15:04:05.000"))
+                    // fmt.Printf("[TIMING] ✅ [%s] 工具结果: 收到最终结果\n", time.Now().Format("15:04:05.000"))
                     finalResult = dataContent
                     break
                 }

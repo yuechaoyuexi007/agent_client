@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"agent_client/common"
 	"agent_client/mcp"
 
 	"github.com/sashabaranov/go-openai"
@@ -184,12 +185,12 @@ func (s *OpenAICompatibleServer) chatCompletionsHandler(w http.ResponseWriter, r
 }
 
 // convertToLLMMessages 转换消息格式
-func (s *OpenAICompatibleServer) convertToLLMMessages(messages []openai.ChatCompletionMessage) []LLMMessage {
-	var result []LLMMessage
+func (s *OpenAICompatibleServer) convertToLLMMessages(messages []openai.ChatCompletionMessage) []common.LLMMessage {
+	var result []common.LLMMessage
 
 	// 如果配置了system prompt且第一条消息不是system角色，自动插入
 	if s.systemPrompt != "" && (len(messages) == 0 || messages[0].Role != openai.ChatMessageRoleSystem) {
-		result = append(result, LLMMessage{
+		result = append(result, common.LLMMessage{
 			Role:    openai.ChatMessageRoleSystem,
 			Content: s.systemPrompt,
 		})
@@ -197,7 +198,7 @@ func (s *OpenAICompatibleServer) convertToLLMMessages(messages []openai.ChatComp
 
 	// 转换所有消息
 	for _, msg := range messages {
-		result = append(result, LLMMessage{
+		result = append(result, common.LLMMessage{
 			Role:             msg.Role,
 			Content:          msg.Content,
 			Name:             msg.Name,
@@ -211,7 +212,7 @@ func (s *OpenAICompatibleServer) convertToLLMMessages(messages []openai.ChatComp
 }
 
 // handleNonStreamingResponse 处理非流式响应
-func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []LLMMessage,is_tool_show bool) {
+func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []common.LLMMessage,is_tool_show bool) {
 	// 调用流式聊天服务
 	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry,is_tool_show)
 	if err != nil {
@@ -278,7 +279,7 @@ func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWrite
 }
 
 // handleStreamingResponse 处理流式响应
-func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []LLMMessage,is_tool_show bool) {
+func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []common.LLMMessage,is_tool_show bool) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
