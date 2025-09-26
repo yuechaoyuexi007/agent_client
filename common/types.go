@@ -53,4 +53,9 @@ type LLMResponse struct {
     Status           Status
     SID              string
     Usage            *Usage
+
+    // 工具并发执行支持
+    ToolExecutionID  string // 工具执行批次ID，用于标识同一批并发工具
+    ToolName         string // 工具名称，用于区分不同工具的输出
+    IsToolData       bool   // 标识是否为工具执行数据
 }

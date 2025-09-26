@@ -7,6 +7,7 @@ import (
     "fmt"
     "io"
     "strings"
+    "sync"
 
     "agent_client/common"
     "agent_client/mcp"
@@ -255,26 +256,81 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
             }
             currentMessages = append(currentMessages, assistantMsg)
 
-            // 执行工具调用并添加结果消息。执行阶段每次只返回一个，所以不需要列表
+            // 并发执行工具调用并添加结果消息
             toolResultAdded := false
-            for _, toolCall := range toolCalls {
-                result, err := q.executeToolCall(ctx, toolCall, tools, localRegistry, resp)
-                if err != nil {
-                    continue
-                }
-                if len(result) == 0 {
-                    result = "Tool call result is empty"
+            if len(toolCalls) > 0 {
+                // 为此批工具生成唯一的执行ID
+                executionID := uuid.New().String()
+
+                // 创建工具结果收集通道和同步机制
+                type toolResult struct {
+                    toolCall openai.ToolCall
+                    result   string
+                    err      error
                 }
 
-                // 添加工具结果消息
-                toolResultMsg := common.LLMMessage{
-                    Role:       openai.ChatMessageRoleTool,
-                    Content:    result,
-                    Name:       toolCall.Function.Name,
-                    ToolCallID: toolCall.ID,
+                resultsChan := make(chan toolResult, len(toolCalls))
+
+                // 发送工具执行开始通知
+                q.mergeToolStreams(ctx, toolCalls, executionID, resp)
+
+                // 并发执行所有工具
+                var wg sync.WaitGroup
+                for _, toolCall := range toolCalls {
+                    wg.Add(1)
+                    // 捕获toolCall变量避免循环变量问题
+                    tc := toolCall
+                    SafeGo(ctx, func() {
+                        defer wg.Done()
+
+                        // 为每个工具创建专用通道
+                        toolResp := make(chan *common.LLMResponse, 100)
+
+                        // 启动工具专用流转发器
+                        SafeGo(ctx, func() {
+                            q.forwardToolStream(ctx, tc.Function.Name, executionID, toolResp, resp)
+                        })
+
+                        // 执行工具
+                        result, err := q.executeToolCall(ctx, tc, tools, localRegistry, toolResp)
+                        close(toolResp) // 通知流转发器工具执行完成
+
+                        // 发送结果
+                        resultsChan <- toolResult{
+                            toolCall: tc,
+                            result:   result,
+                            err:      err,
+                        }
+                    })
                 }
-                currentMessages = append(currentMessages, toolResultMsg)
-                toolResultAdded = true
+
+                // 等待所有工具执行完成
+                SafeGo(ctx, func() {
+                    wg.Wait()
+                    close(resultsChan)
+                })
+
+                // 收集结果并添加到消息历史
+                for result := range resultsChan {
+                    if result.err != nil {
+                        continue
+                    }
+                    if len(result.result) == 0 {
+                        result.result = "Tool call result is empty"
+                    }
+
+                    // 添加工具结果消息
+                    toolResultMsg := common.LLMMessage{
+                        Role:       openai.ChatMessageRoleTool,
+                        Content:    result.result,
+                        Name:       result.toolCall.Function.Name,
+                        ToolCallID: result.toolCall.ID,
+                    }
+                    currentMessages = append(currentMessages, toolResultMsg)
+                    toolResultAdded = true
+                }
+
+                // 所有工具结果已收集完成
             }
 
             // 如果没有成功执行任何工具，结束循环
@@ -684,6 +740,53 @@ func (q *OpenaiCli) getFinalResponse(ctx context.Context, messages []common.LLMM
             Status:  common.MiddleIndex,
         }
     }
+}
+
+// forwardToolStream 转发工具流到主响应通道，添加工具标识信息
+func (q *OpenaiCli) forwardToolStream(ctx context.Context, toolName, executionID string, toolResp <-chan *common.LLMResponse, resp chan<- *common.LLMResponse) {
+    for {
+        select {
+        case <-ctx.Done():
+            return
+        case toolMsg, ok := <-toolResp:
+            if !ok {
+                // 工具通道已关闭，结束转发
+                return
+            }
+            if toolMsg == nil {
+                continue
+            }
+
+            // 为工具响应添加标识信息
+            toolMsg.ToolExecutionID = executionID
+            toolMsg.ToolName = toolName
+            toolMsg.IsToolData = true
+
+            // 转发到主响应通道
+            select {
+            case resp <- toolMsg:
+            case <-ctx.Done():
+                return
+            }
+        }
+    }
+}
+
+// mergeToolStreams 合并多个工具流，协调整体流式处理
+func (q *OpenaiCli) mergeToolStreams(_ context.Context, toolCalls []openai.ToolCall, executionID string, resp chan<- *common.LLMResponse) {
+    // 发送工具执行开始通知
+    resp <- &common.LLMResponse{
+        Code:            0,
+        FinishFlag:      false,
+        Role:           "assistant",
+        Content:        fmt.Sprintf("🔧 开始执行 %d 个工具...\n", len(toolCalls)),
+        ToolExecutionID: executionID,
+        IsToolData:      true,
+        Status:         common.FirstIndex,
+    }
+
+    // 这个函数的主要作用是发送开始通知，实际的流合并由forwardToolStream处理
+    // 不需要阻塞等待，直接返回让主流程继续
 }
 
 var _ LLMRepository = (*OpenaiCli)(nil)
