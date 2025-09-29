@@ -1,20 +1,38 @@
 package main
 
 import (
-    "fmt"
     "log"
 
     "agent_client/internal/client"
+    "agent_client/internal/logger"
     "agent_client/internal/server"
     "agent_client/internal/tools"
     "agent_client/pkg/mcp"
 )
 
 func main() {
+    // 初始化日志系统
+    logConfig := logger.DefaultRotationConfig()
+    if err := logger.InitGlobalLogger("./logs", logger.INFO, logConfig); err != nil {
+        log.Fatalf("初始化日志系统失败: %v", err)
+    }
+    defer logger.CloseGlobalLogger()
+
+    // 记录系统启动
+    logger.SystemInfo("🚀 系统启动", map[string]interface{}{
+        "version": "1.0.0",
+        "log_config": map[string]interface{}{
+            "max_size": logConfig.MaxSize,
+            "max_age_days": int(logConfig.MaxAge.Hours() / 24),
+            "max_backups": logConfig.MaxBackups,
+        },
+    })
+
     // 创建OpenAI客户端
     openaiClient := client.NewOpenaiCli()
 
-    fmt.Println("初始化MCP服务器...")
+    logger.SystemInfo("正在启动智能代理服务器")
+    logger.SystemInfo("正在初始化MCP服务器")
 
     // 配置MCP服务器
     mcpConfigs := []*mcp.MCPServerConfig{
@@ -42,11 +60,15 @@ func main() {
     for _, session := range sessions {
         mcpSessions = append(mcpSessions, session)
     }
-    fmt.Printf("MCP initialized with %d servers\n", len(mcpSessions))
+    logger.SystemInfo("MCP服务器初始化完成", map[string]interface{}{
+        "mcp_servers": len(mcpSessions),
+    })
 
     // 创建本地工具注册表
     localRegistry := tools.NewLocalToolRegistry()
-    fmt.Printf("本地工具注册表已创建，包含 %d 个工具\n", len(localRegistry.ListTools()))
+    logger.SystemInfo("本地工具注册表创建完成", map[string]interface{}{
+        "tool_count": len(localRegistry.ListTools()),
+    })
 
     // 配置系统提示词
     systemPrompt := `You are editverse Assistant, an advanced AI agent created by Iflytek.

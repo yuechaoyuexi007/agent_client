@@ -33,9 +33,135 @@
         └────────────────────────────────┴────────────────────┘
 ```
 
+## 🔧 企业级日志系统实现详解
+
+### 系统架构设计
+```
+┌─────────────────────────────────────────────────────────────┐
+│                   日志系统架构                                │
+│                 (internal/logger/)                         │
+└─────────────────────────┬───────────────────────────────────┘
+                          │
+┌─────────────────────────┴───────────────────────────────────┐
+│                全局日志管理器                                │
+│              (global.go:14-21)                             │
+│        单例模式 + 便捷方法 + 并发初始化保护                     │
+└─────────────────────────┬───────────────────────────────────┘
+                          │
+┌─────────────────────────┴───────────────────────────────────┐
+│                核心日志管理器                                │
+│               (logger.go:59-77)                            │
+│     异步通道 + 并发安全 + 自动轮转 + 四类文件分离               │
+└─────────────┬───────────────────────┬───────────────────────┘
+              │                       │
+┌─────────────┴───────────┐  ┌────────┴───────────────────────┐
+│      日志写入器          │  │        日志分类处理             │
+│   (LogWriter:79-87)     │  │  System/Request/Response/Tool  │
+│   单文件管理+轮转控制     │  │      不同位置集成记录           │
+└─────────────────────────┘  └────────────────────────────────┘
+```
+
+### 核心特性实现
+
+#### 1. 并发安全机制 (logger.go:61-77)
+```go
+type Logger struct {
+    mu        sync.RWMutex              // 读写锁保护
+    entryChan chan *LogEntry            // 异步写入通道(1000缓冲)
+    stopChan  chan struct{}            // 优雅停止信号
+    wg        sync.WaitGroup           // 协程等待组
+    closed    bool                     // 状态标记
+}
+```
+
+#### 2. 四类日志文件分离 (logger.go:24-29)
+- **SystemLog**: 系统启动、HTTP请求接收、服务器事件
+- **RequestLog**: 请求内容解析、LLM调用、消息转换
+- **ResponseLog**: 响应发送、内容记录、完成状态
+- **ToolLog**: 工具调用开始/完成、执行结果、错误信息
+
+#### 3. 自动轮转配置 (logger.go:42-57)
+```go
+type RotationConfig struct {
+    MaxSize    int64         // 100MB单文件限制
+    MaxAge     time.Duration // 30天保留期
+    MaxBackups int           // 30个备份文件
+    Compress   bool          // 自动压缩
+}
+```
+
+#### 4. 智能内容截断
+- 请求消息内容: 超过500字符自动截断 (openai_server.go:214-219)
+- 响应内容记录: 超过1000字符自动截断 (openai_server.go:377-381)
+- 保留完整长度信息便于分析
+
+### 集成位置详解
+
+#### HTTP服务器集成 (openai_server.go)
+```go
+// 请求接收记录 - system.log
+logger.SystemInfo("接收到聊天完成请求", map[string]interface{}{
+    "method": r.Method,
+    "remote_addr": r.RemoteAddr,
+    "request_id": requestID,
+})
+
+// 请求内容记录 - request.log
+logger.RequestInfo(requestID, "请求内容解析成功", map[string]interface{}{
+    "messages": originalMessagesForLog,  // 完整消息内容
+    "model": req.Model,
+})
+
+// 响应内容记录 - response.log
+logger.ResponseInfo(requestID, "流式响应完成", map[string]interface{}{
+    "content": responseContentForLog,    // 模型回复内容
+    "content_length": len(content),
+    "tool_calls_count": len(toolCalls),
+})
+```
+
+#### 工具调用集成 (client_openai.go)
+```go
+// 工具执行开始 - tool.log
+logger.ToolInfo("", fmt.Sprintf("开始执行工具: %s", toolName), map[string]interface{}{
+    "tool_name": toolName,
+    "execution_id": executionID,
+})
+
+// 本地工具调用 - tool.log
+logger.ToolInfo("", fmt.Sprintf("调用本地工具: %s", toolName), map[string]interface{}{
+    "arguments": arguments,
+})
+
+// MCP工具调用 - tool.log
+logger.ToolInfo("", fmt.Sprintf("调用MCP工具: %s", toolName))
+```
+
+### 并发测试验证 (tests/test_concurrent_logging.py)
+- 同步并发测试: 20请求/5线程
+- 异步并发测试: 20并发请求
+- 混合并发测试: 30请求同时进行
+- 验证日志系统在高并发下无数据丢失和交错
+
 ## 📋 main函数执行流程详解
 
-### 第一阶段：服务器组件初始化 (main.go:10-47行)
+### 第一阶段：日志系统初始化 (main.go:15-31)
+```go
+// 1. 初始化日志系统
+logConfig := logger.DefaultRotationConfig()
+if err := logger.InitGlobalLogger("./logs", logger.INFO, logConfig); err != nil {
+    log.Fatalf("初始化日志系统失败: %v", err)
+}
+defer logger.CloseGlobalLogger()
+
+// 2. 记录系统启动
+logger.SystemInfo("🚀 系统启动", map[string]interface{}{
+    "version": "1.0.0",
+    "log_config": logConfig,
+})
+```
+
+### 第二阶段：服务器组件初始化 (main.go:33-67)
 
 ```go
 // 1. 创建OpenAI客户端

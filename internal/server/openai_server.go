@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"agent_client/internal/client"
+	"agent_client/internal/logger"
 	"agent_client/internal/tools"
 	"agent_client/pkg/common"
 	"agent_client/pkg/mcp"
 
+	"github.com/google/uuid"
 	"github.com/sashabaranov/go-openai"
 )
 
@@ -126,7 +128,19 @@ func (s *OpenAICompatibleServer) corsMiddleware(next http.HandlerFunc) http.Hand
 
 // modelsHandler 处理 /v1/models 请求
 func (s *OpenAICompatibleServer) modelsHandler(w http.ResponseWriter, r *http.Request) {
+	requestID := uuid.New().String()
+	logger.SystemInfo("获取模型列表请求", map[string]interface{}{
+		"method": r.Method,
+		"url": r.URL.String(),
+		"user_agent": r.Header.Get("User-Agent"),
+		"remote_addr": r.RemoteAddr,
+		"request_id": requestID,
+	})
+
 	if r.Method != "GET" {
+		logger.ResponseError(requestID, "模型列表请求方法错误", map[string]interface{}{
+			"method": r.Method,
+		})
 		s.writeErrorResponse(w, http.StatusMethodNotAllowed, "method_not_allowed", "Only GET method is allowed")
 		return
 	}
@@ -144,12 +158,37 @@ func (s *OpenAICompatibleServer) modelsHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(response)
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		logger.ResponseError(requestID, "模型列表响应编码失败", map[string]interface{}{
+			"error": err.Error(),
+		})
+		return
+	}
+
+	logger.ResponseInfo(requestID, "模型列表响应成功", map[string]interface{}{
+		"model_count": len(response.Data),
+	})
 }
 
 // chatCompletionsHandler 处理 /v1/chat/completions 请求
 func (s *OpenAICompatibleServer) chatCompletionsHandler(w http.ResponseWriter, r *http.Request) {
+	// 生成请求ID
+	requestID := uuid.New().String()
+
+	// 记录请求开始 - 放在系统日志中
+	logger.SystemInfo("接收到聊天完成请求", map[string]interface{}{
+		"method": r.Method,
+		"url": r.URL.String(),
+		"user_agent": r.Header.Get("User-Agent"),
+		"remote_addr": r.RemoteAddr,
+		"request_id": requestID,
+	})
+
 	if r.Method != "POST" {
+		logger.ResponseError(requestID, "请求方法不允许", map[string]interface{}{
+			"method": r.Method,
+			"expected": "POST",
+		})
 		s.writeErrorResponse(w, http.StatusMethodNotAllowed, "method_not_allowed", "Only POST method is allowed")
 		return
 	}
@@ -157,12 +196,53 @@ func (s *OpenAICompatibleServer) chatCompletionsHandler(w http.ResponseWriter, r
 	var req ChatCompletionRequest
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		logger.ResponseError(requestID, "请求JSON解析失败", map[string]interface{}{
+			"error": err.Error(),
+		})
 		s.writeErrorResponse(w, http.StatusBadRequest, "invalid_request_error", "Invalid JSON in request body")
 		return
 	}
 
+	// 构建原始消息内容用于日志记录
+	var originalMessagesForLog []map[string]interface{}
+	for i, msg := range req.Messages {
+		msgLog := map[string]interface{}{
+			"index": i,
+			"role": msg.Role,
+		}
+		// 对于内容长度进行适当限制以避免日志过大
+		if len(msg.Content) > 500 {
+			msgLog["content"] = msg.Content[:500] + "...[truncated]"
+			msgLog["content_length"] = len(msg.Content)
+		} else {
+			msgLog["content"] = msg.Content
+		}
+		if msg.Name != "" {
+			msgLog["name"] = msg.Name
+		}
+		if len(msg.ToolCalls) > 0 {
+			msgLog["tool_calls_count"] = len(msg.ToolCalls)
+		}
+		if msg.ToolCallID != "" {
+			msgLog["tool_call_id"] = msg.ToolCallID
+		}
+		originalMessagesForLog = append(originalMessagesForLog, msgLog)
+	}
+
+	// 记录请求内容
+	logger.RequestInfo(requestID, "请求内容解析成功", map[string]interface{}{
+		"model": req.Model,
+		"message_count": len(req.Messages),
+		"messages": originalMessagesForLog,
+		"stream": req.Stream,
+		"is_tool_show": req.IS_TOOL_SHOW,
+		"max_tokens": req.MaxTokens,
+		"temperature": req.Temperature,
+	})
+
 	// 验证必需字段
 	if len(req.Messages) == 0 {
+		logger.ResponseError(requestID, "消息不能为空", nil)
 		s.writeErrorResponse(w, http.StatusBadRequest, "invalid_request_error", "Messages cannot be empty")
 		return
 	}
@@ -170,19 +250,22 @@ func (s *OpenAICompatibleServer) chatCompletionsHandler(w http.ResponseWriter, r
 	// 转换消息格式
 	messages := s.convertToLLMMessages(req.Messages)
 	is_tool_show := req.IS_TOOL_SHOW
-	if is_tool_show {
-		fmt.Printf("工具显示已启用\n")
-	} else {
-		fmt.Printf("工具显示未启用\n")
-	}
+
+	
+
+	logger.RequestInfo(requestID, "开始处理聊天请求", map[string]interface{}{
+		"converted_message_count": len(messages),
+		"tool_show_enabled": is_tool_show,
+	})
+
 	// 创建上下文
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	
+
 	if req.Stream {
-		s.handleStreamingResponse(w, r, ctx, messages,is_tool_show)
+		s.handleStreamingResponse(w, r, ctx, messages, is_tool_show, requestID)
 	} else {
-		s.handleNonStreamingResponse(w, r, ctx, messages,is_tool_show)
+		s.handleNonStreamingResponse(w, r, ctx, messages, is_tool_show, requestID)
 	}
 }
 
@@ -214,10 +297,14 @@ func (s *OpenAICompatibleServer) convertToLLMMessages(messages []openai.ChatComp
 }
 
 // handleNonStreamingResponse 处理非流式响应
-func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []common.LLMMessage,is_tool_show bool) {
+func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []common.LLMMessage, is_tool_show bool, requestID string) {
 	// 调用流式聊天服务
-	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry,is_tool_show)
+	logger.RequestInfo(requestID, "调用LLM服务开始", nil)
+	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry, is_tool_show)
 	if err != nil {
+		logger.ResponseError(requestID, "LLM服务调用失败", map[string]interface{}{
+			"error": err.Error(),
+		})
 		s.writeErrorResponse(w, http.StatusInternalServerError, "internal_error", "Failed to process request")
 		return
 	}
@@ -277,29 +364,60 @@ func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWrite
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(response)
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		logger.ResponseError(requestID, "响应编码失败", map[string]interface{}{
+			"error": err.Error(),
+		})
+		return
+	}
+
+	// 记录完整的响应内容
+	responseContent := fullContent.String()
+	var responseContentForLog string
+	if len(responseContent) > 1000 {
+		responseContentForLog = responseContent[:1000] + "...[truncated]"
+	} else {
+		responseContentForLog = responseContent
+	}
+
+	logger.ResponseInfo(requestID, "非流式响应发送成功", map[string]interface{}{
+		"content_length": len(responseContent),
+		"content": responseContentForLog,
+		"full_content_length": len(responseContent),
+		"tool_calls_count": len(toolCalls),
+		"finish_reason": finishReason,
+	})
 }
 
 // handleStreamingResponse 处理流式响应
-func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []common.LLMMessage,is_tool_show bool) {
+func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []common.LLMMessage, is_tool_show bool, requestID string) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
+		logger.ResponseError(requestID, "流式响应不支持", nil)
 		s.writeErrorResponse(w, http.StatusInternalServerError, "internal_error", "Streaming not supported")
 		return
 	}
 
 	// 调用流式聊天服务
-	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry,is_tool_show)
+	logger.RequestInfo(requestID, "开始流式响应处理", nil)
+	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry, is_tool_show)
 	if err != nil {
+		logger.ResponseError(requestID, "流式LLM服务调用失败", map[string]interface{}{
+			"error": err.Error(),
+		})
 		s.writeErrorResponse(w, http.StatusInternalServerError, "internal_error", "Failed to process request")
 		return
 	}
 
 	// 流式发送响应
+	var streamContent strings.Builder
+	var streamToolCalls []openai.ToolCall
+	var finalFinishReason string
+
 	for response := range respChan {
 		if response.Code != 0 {
 			continue
@@ -310,12 +428,18 @@ func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, 
 
 		if response.FinishFlag {
 			finishReason = "stop"
+			finalFinishReason = finishReason
 		} else if response.Content != "" {
 			delta.Content = response.Content
 			delta.Role = openai.ChatMessageRoleAssistant
+			// 累积流式内容
+			streamContent.WriteString(response.Content)
 		} else if len(response.ToolCalls) > 0 {
 			delta.ToolCalls = response.ToolCalls
 			finishReason = "tool_calls"
+			finalFinishReason = finishReason
+			// 累积工具调用
+			streamToolCalls = append(streamToolCalls, response.ToolCalls...)
 		}
 
 		chunk := ChatCompletionResponse{
@@ -339,6 +463,23 @@ func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, 
 		if response.FinishFlag {
 			fmt.Fprintf(w, "data: [DONE]\n\n")
 			flusher.Flush()
+
+			// 记录完整的流式响应内容
+			streamResponseContent := streamContent.String()
+			var streamResponseContentForLog string
+			if len(streamResponseContent) > 1000 {
+				streamResponseContentForLog = streamResponseContent[:1000] + "...[truncated]"
+			} else {
+				streamResponseContentForLog = streamResponseContent
+			}
+
+			logger.ResponseInfo(requestID, "流式响应完成", map[string]interface{}{
+				"content_length": len(streamResponseContent),
+				"content": streamResponseContentForLog,
+				"full_content_length": len(streamResponseContent),
+				"tool_calls_count": len(streamToolCalls),
+				"finish_reason": finalFinishReason,
+			})
 			break
 		}
 	}
@@ -360,6 +501,14 @@ func (s *OpenAICompatibleServer) writeErrorResponse(w http.ResponseWriter, statu
 
 // healthHandler 健康检查
 func (s *OpenAICompatibleServer) healthHandler(w http.ResponseWriter, r *http.Request) {
+	requestID := uuid.New().String()
+	logger.SystemInfo("健康检查请求", map[string]interface{}{
+		"method": r.Method,
+		"url": r.URL.String(),
+		"user_agent": r.Header.Get("User-Agent"),
+		"remote_addr": r.RemoteAddr,
+		"request_id": requestID,
+	})
 	w.Header().Set("Content-Type", "application/json")
 	response := map[string]interface{}{
 		"status": "healthy",
@@ -370,7 +519,14 @@ func (s *OpenAICompatibleServer) healthHandler(w http.ResponseWriter, r *http.Re
 			"mcp_sessions": len(s.mcpSessions),
 		},
 	}
-	json.NewEncoder(w).Encode(response)
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		logger.ResponseError(requestID, "健康检查响应编码失败", map[string]interface{}{
+			"error": err.Error(),
+		})
+		return
+	}
+
+	logger.ResponseInfo(requestID, "健康检查响应成功", nil)
 }
 
 // Start 启动OpenAI兼容服务器
@@ -486,12 +642,14 @@ print(response.choices[0].message.content)</pre>
 </html>`))
 	}))
 
-	fmt.Printf("🚀 OpenAI兼容API服务器启动在端口 %s\n", s.port)
-	fmt.Printf("📖 API文档: http://localhost%s\n", s.port)
-	fmt.Printf("🤖 模型名称: %s\n", s.modelName)
-	fmt.Printf("🔗 Base URL: http://localhost%s/v1\n", s.port)
-	fmt.Printf("📋 模型列表: http://localhost%s/v1/models\n", s.port)
-	fmt.Printf("💬 聊天完成: http://localhost%s/v1/chat/completions\n", s.port)
+	logger.SystemInfo("OpenAI兼容API服务器启动", map[string]interface{}{
+		"port": s.port,
+		"model": s.modelName,
+		"base_url": fmt.Sprintf("http://localhost%s/v1", s.port),
+		"api_docs": fmt.Sprintf("http://localhost%s", s.port),
+		"models_endpoint": fmt.Sprintf("http://localhost%s/v1/models", s.port),
+		"chat_endpoint": fmt.Sprintf("http://localhost%s/v1/chat/completions", s.port),
+	})
 
 	return http.ListenAndServe(s.port, nil)
 }

@@ -45,6 +45,17 @@ agent_client/
 
 ### 核心组件
 
+**企业级日志系统**:
+- `internal/logger/logger.go:59`中的`Logger`结构体实现企业级日志管理
+- **四类日志文件分离**：system.log（系统事件）、request.log（请求处理）、response.log（响应内容）、tool.log（工具调用）
+- **并发安全设计**：使用`sync.RWMutex`和异步通道机制（`entryChan`），支持高并发写入而不阻塞主流程
+- **自动日志轮转**：按文件大小（100MB）、保留时间（30天）、备份数量（30个）进行轮转 `logger.go:42-57`
+- **全局单例管理**：通过`global.go:14-21`实现全局日志实例，支持便捷方法调用
+- **结构化日志**：支持结构化数据记录和UUID请求ID链路追踪 `openai_server.go:173`
+- **智能内容截断**：长内容自动截断（500/1000字符）并标记，避免日志文件过大
+- **响应内容记录**：完整记录模型回复的累计文本内容，支持流式和非流式响应追踪
+- **集成位置**：HTTP服务器（请求接收/响应发送）、工具调用（本地工具+MCP工具）、系统事件记录
+
 **LLM集成**:
 - `internal/client/client_openai.go:17`中的`OpenaiCli`结构体处理所有OpenAI API交互
 - 支持流式聊天、工具调用和基于提示的对话
@@ -129,6 +140,9 @@ go test ./pkg/mcp
 
 # API功能测试
 python tests/test_openai_api.py
+
+# 并发日志系统测试
+python tests/test_concurrent_logging.py
 
 # curl命令测试示例可参考 docs/openai_curl_examples.md
 ```
@@ -221,6 +235,7 @@ mcpConfigs := []*mcp.MCPServerConfig{
 - 自动注入详细系统提示词，优化AI助手行为和工具使用策略
 - 支持工具调用的实时流式输出，包括工具参数和执行过程的完整流式传输
 - **企业级并发能力**：基于Go原生并发机制，支持高并发请求处理，无数据交错和响应延迟问题
+- **完整日志追踪**：每个请求生成UUID进行全链路追踪，记录请求内容、响应内容、工具调用详情
 
 ### 工具集成特性
 - 同时支持MCP外部工具和本地内置工具

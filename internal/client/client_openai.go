@@ -9,6 +9,7 @@ import (
     "strings"
     "sync"
 
+    "agent_client/internal/logger"
     "agent_client/internal/tools"
     "agent_client/internal/utils"
     "agent_client/pkg/common"
@@ -294,7 +295,25 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
                         })
 
                         // 执行工具
+                        logger.ToolInfo("", fmt.Sprintf("开始执行工具: %s", tc.Function.Name), map[string]interface{}{
+                            "tool_name": tc.Function.Name,
+                            "tool_id": tc.ID,
+                            "execution_id": executionID,
+                        })
                         result, err := q.executeToolCall(ctx, tc, tools, localRegistry, toolResp)
+                        if err != nil {
+                            logger.ToolError("", fmt.Sprintf("工具执行失败: %s", tc.Function.Name), map[string]interface{}{
+                                "tool_name": tc.Function.Name,
+                                "error": err.Error(),
+                                "execution_id": executionID,
+                            })
+                        } else {
+                            logger.ToolInfo("", fmt.Sprintf("工具执行成功: %s", tc.Function.Name), map[string]interface{}{
+                                "tool_name": tc.Function.Name,
+                                "result_length": len(result),
+                                "execution_id": executionID,
+                            })
+                        }
                         close(toolResp) // 通知流转发器工具执行完成
 
                         // 发送结果
@@ -576,11 +595,17 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
     // 首先检查是否为本地工具
     if localRegistry != nil {
         if _, exists := localRegistry.GetTool(toolCall.Function.Name); exists {
-            fmt.Printf("[DEBUG] 调用本地工具: %s, 参数: %+v\n", toolCall.Function.Name, arguments)
+            logger.ToolInfo("", fmt.Sprintf("调用本地工具: %s", toolCall.Function.Name), map[string]interface{}{
+                "tool_name": toolCall.Function.Name,
+                "arguments": arguments,
+            })
 
             result, err := localRegistry.ExecuteTool(ctx, toolCall.Function.Name, arguments, resp)
             if err != nil {
-                fmt.Printf("local tool execution failed, err: %v", err)
+                logger.ToolError("", fmt.Sprintf("本地工具执行失败: %s", toolCall.Function.Name), map[string]interface{}{
+                    "tool_name": toolCall.Function.Name,
+                    "error": err.Error(),
+                })
                 resp <- &common.LLMResponse{
                     Code:       1,
                     FinishFlag: false,
@@ -631,19 +656,34 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
     }
 
     if targetSession == nil {
+        logger.ToolError("", fmt.Sprintf("工具未找到: %s", toolCall.Function.Name), map[string]interface{}{
+            "tool_name": toolCall.Function.Name,
+            "available_sessions": len(tools),
+        })
         return "", fmt.Errorf("tool %s not found in any connected session", toolCall.Function.Name)
     }
 
-    // 调用工具
-    fmt.Printf("[DEBUG] 调用工具: %s, 参数: %+v\n", toolCall.Function.Name, arguments)
-    // 可以把resp传进去，结合那边的scanner就可以实现流式了
+    // 调用MCP工具
+    logger.ToolInfo("", fmt.Sprintf("调用MCP工具: %s", toolCall.Function.Name), map[string]interface{}{
+        "tool_name": toolCall.Function.Name,
+        "arguments": arguments,
+    })
+
     result, _, err := targetSession.CallTool(ctx, toolCall.Function.Name, arguments, resp)
     if err != nil {
-        fmt.Printf("tool execution failed, err: %v", err)
+        logger.ToolError("", fmt.Sprintf("MCP工具执行失败: %s", toolCall.Function.Name), map[string]interface{}{
+            "tool_name": toolCall.Function.Name,
+            "error": err.Error(),
+        })
         return "", fmt.Errorf("tool execution failed: %w", err)
     }
 
-    fmt.Printf("[DEBUG] 工具调用返回: %+v\n", result)
+    logger.ToolInfo("", fmt.Sprintf("MCP工具执行成功: %s", toolCall.Function.Name), map[string]interface{}{
+        "tool_name": toolCall.Function.Name,
+        "result_length": len(fmt.Sprintf("%v", result)),
+    })
+
+    // 移除调试输出，改为日志记录
 
     // 处理结果 - 将所有内容拼接为字符串
     if len(result.Content) > 0 {
