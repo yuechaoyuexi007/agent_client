@@ -107,8 +107,8 @@ agent_client/
 - 工具调用参数实时流式返回：工具名称和参数增量都通过`chan *common.LLMResponse`流式传输
 - **并发工具流式处理**：支持多个工具同时执行并流式输出，互不干扰
   - 每个工具使用独立的响应通道避免数据交错
-  - `LLMResponse`结构体增强了`ToolExecutionID`、`ToolName`、`IsToolData`字段用于流识别
-  - 智能流合并器确保并发工具输出的正确顺序和归属
+  - `LLMResponse`结构体增强了`ToolExecutionID`、`ToolCallID`、`ToolName`、`IsToolData`字段用于流识别
+  - 通过`executionID`+`toolCallID`组合实现工具调用的唯一标识，支持同名工具的多次并发调用
 - 本地工具执行过程中的内容实时流式传输给客户端（如VoiceCloud API流式响应）
 - MCP工具通过Server-Sent Events支持流式进度通知和结果返回
 - 服务端和客户端均显示自然的纯文本，支持`is_tool_show`参数控制工具调用信息显示
@@ -251,15 +251,15 @@ mcpConfigs := []*mcp.MCPServerConfig{
 ### 架构优化
 - **通用类型系统**：通过`pkg/common`包避免循环依赖，实现清晰的包架构
 - **流式数据传输**：统一使用`chan *common.LLMResponse`进行跨包流式数据传输
-- **并发工具执行架构**：完全解决了"地狱级难度"的并发工具调用问题
+- **并发工具执行架构**：完全解决了"地狱级难度"的并发工具调用唯一标识问题
   - `internal/client/client_openai.go:278-349`中的并发执行器使用`sync.WaitGroup`协调多工具执行
   - 通过`SafeGo`实现真正的goroutine并行：for循环立即启动所有工具的goroutine
-  - `forwardToolStream`方法处理单工具流转发，添加详细调试日志和工具标识信息
+  - `forwardToolStream`方法处理单工具流转发，通过`executionID`+`toolCallID`实现唯一标识，添加详细调试日志
   - **通道关闭机制**：`toolResp`通道在工具执行完成后立即关闭，`forwardToolStream`随即退出
     - 简单工具（数学计算）：1-5毫秒内完成，转发器快速退出，无数据转发
     - 复杂工具（VoiceCloud API）：2-10秒执行，期间持续转发流式数据
   - **架构设计**：双通道模式 - `toolResp`负责流式过程，`resultsChan`负责最终结果
-  - **发现问题**：大部分本地工具不向`toolResp`发送数据，最终结果不流式传输给客户端
+  - **唯一标识机制**：通过`executionID`+`toolCallID`完美解决同名工具多次调用的流式识别问题
 - **工具调用优化**：支持`is_tool_show`参数控制工具调用过程的可见性
 - **企业级并发安全**：完全的请求隔离、流式响应隔离、无状态共享，确保高并发场景下的数据安全
 

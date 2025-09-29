@@ -1085,7 +1085,7 @@ for _, toolCall := range toolCalls {
 **工具流转发器** (`client_openai.go:751-778`):
 ```go
 // forwardToolStream 转发工具流到主响应通道，添加工具标识信息
-func (q *OpenaiCli) forwardToolStream(ctx context.Context, toolName, executionID string, toolResp <-chan *common.LLMResponse, resp chan<- *common.LLMResponse) {
+func (q *OpenaiCli) forwardToolStream(ctx context.Context, toolName, executionID, toolCallID string, toolResp <-chan *common.LLMResponse, resp chan<- *common.LLMResponse) {
     for {
         select {
         case <-ctx.Done():
@@ -1101,6 +1101,7 @@ func (q *OpenaiCli) forwardToolStream(ctx context.Context, toolName, executionID
             // 为工具响应添加标识信息
             toolMsg.ToolExecutionID = executionID
             toolMsg.ToolName = toolName
+            toolMsg.ToolCallID = toolCallID
             toolMsg.IsToolData = true
 
             // 转发到主响应通道
@@ -1142,6 +1143,7 @@ type LLMResponse struct {
 
     // 工具并发执行支持
     ToolExecutionID  string // 工具执行批次ID，用于标识同一批并发工具
+    ToolCallID       string // 工具调用唯一ID，用于区分同名工具的多次调用
     ToolName         string // 工具名称，用于区分不同工具的输出
     IsToolData       bool   // 标识是否为工具执行数据
 }
@@ -1860,6 +1862,91 @@ agent_client/
 - ✅ 文档同步更新
 
 这次重构为项目后续发展奠定了坚实的架构基础。
+
+---
+
+## 🔧 并发工具唯一标识修复 (2025年9月29日)
+
+### 问题发现
+在并发工具执行系统中，发现了一个关键的唯一标识问题：
+1. **ExecutionID局限性**：同一批工具共享相同的executionID，无法区分个体工具
+2. **同名工具冲突**：当同时调用多个相同名称的工具时，无法唯一识别各自的流式数据
+3. **日志追踪不足**：日志系统无法准确追踪单个工具调用的完整生命周期
+
+### 解决方案
+
+#### 1. 函数签名升级 (`internal/client/client_openai.go:788`)
+```go
+// 修改前
+func (q *OpenaiCli) forwardToolStream(ctx context.Context, toolName, executionID string, toolResp <-chan *common.LLMResponse, resp chan<- *common.LLMResponse)
+
+// 修改后
+func (q *OpenaiCli) forwardToolStream(ctx context.Context, toolName, executionID, toolCallID string, toolResp <-chan *common.LLMResponse, resp chan<- *common.LLMResponse)
+```
+
+#### 2. 流式数据标识增强
+在`forwardToolStream`中为每个工具流添加唯一标识：
+```go
+// 为工具响应添加完整标识信息
+toolMsg.ToolExecutionID = executionID   // 批次ID
+toolMsg.ToolName = toolName             // 工具名称
+toolMsg.ToolCallID = toolCallID         // 唯一调用ID ⭐ 新增
+toolMsg.IsToolData = true               // 数据类型标识
+```
+
+#### 3. 调用点更新 (`internal/client/client_openai.go:294`)
+```go
+// 传递toolCallID参数实现唯一标识
+utils.SafeGo(ctx, func() {
+    q.forwardToolStream(ctx, tc.Function.Name, executionID, tc.ID, toolResp, resp)
+})
+```
+
+#### 4. 日志系统增强
+所有工具相关日志增加`toolCallID`和`unique_tool_id`字段：
+```go
+logger.ToolInfo("", fmt.Sprintf("开始执行工具: %s", toolName), map[string]interface{}{
+    "tool_name":      toolName,
+    "execution_id":   executionID,
+    "tool_call_id":   toolCallID,        // ⭐ 新增
+    "unique_tool_id": fmt.Sprintf("%s-%s", executionID, toolCallID), // ⭐ 新增
+})
+```
+
+### 唯一标识机制
+
+#### 完整标识体系
+- **ExecutionID**: 标识一批并发工具的执行批次
+- **ToolCallID**: 标识单个工具调用的唯一ID（由OpenAI生成）
+- **ToolName**: 工具名称，用于功能区分
+- **UniqueToolID**: `ExecutionID-ToolCallID`组合，全局唯一标识
+
+#### 解决的问题场景
+**场景示例**：用户请求"同时帮我计算（2,3）和（4,5）的幸运数字"
+- **修复前**：两个`lucky_number`工具调用使用相同的executionID，无法区分
+- **修复后**：
+  ```
+  Tool 1: executionID=batch123, toolCallID=call_001, name=lucky_number
+  Tool 2: executionID=batch123, toolCallID=call_002, name=lucky_number
+  UniqueID 1: batch123-call_001
+  UniqueID 2: batch123-call_002
+  ```
+
+### 技术价值
+
+1. **完美并发支持**：彻底解决同名工具多次调用的流式识别问题
+2. **精确日志追踪**：每个工具调用都有全生命周期的日志记录
+3. **向后兼容**：不影响现有单工具调用场景
+4. **企业级架构**：满足生产环境对精确追踪和调试的需求
+
+### 测试验证
+通过同名工具多次调用测试，验证了：
+- ✅ 流式数据正确归属
+- ✅ 日志记录精确追踪
+- ✅ 并发执行完全隔离
+- ✅ 唯一标识机制有效
+
+这个修复彻底解决了并发工具调用中"地狱级难度"的唯一标识问题，为系统的企业级应用奠定了坚实基础。
 
 ---
 

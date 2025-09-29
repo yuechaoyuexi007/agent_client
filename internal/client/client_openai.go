@@ -291,27 +291,32 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
 
                         // 启动工具专用流转发器
                         utils.SafeGo(ctx, func() {
-                            q.forwardToolStream(ctx, tc.Function.Name, executionID, toolResp, resp)
+                            q.forwardToolStream(ctx, tc.Function.Name, executionID, tc.ID, toolResp, resp)
                         })
 
                         // 执行工具
-                        logger.ToolInfo("", fmt.Sprintf("开始执行工具: %s", tc.Function.Name), map[string]interface{}{
+                        logger.ToolInfo("", fmt.Sprintf("开始执行工具: %s (callID: %s)", tc.Function.Name, tc.ID), map[string]interface{}{
                             "tool_name": tc.Function.Name,
-                            "tool_id": tc.ID,
+                            "tool_call_id": tc.ID,
                             "execution_id": executionID,
+                            "unique_tool_id": fmt.Sprintf("%s-%s", executionID, tc.ID), // 组合唯一标识
                         })
                         result, err := q.executeToolCall(ctx, tc, tools, localRegistry, toolResp)
                         if err != nil {
-                            logger.ToolError("", fmt.Sprintf("工具执行失败: %s", tc.Function.Name), map[string]interface{}{
+                            logger.ToolError("", fmt.Sprintf("工具执行失败: %s (callID: %s)", tc.Function.Name, tc.ID), map[string]interface{}{
                                 "tool_name": tc.Function.Name,
+                                "tool_call_id": tc.ID,
                                 "error": err.Error(),
                                 "execution_id": executionID,
+                                "unique_tool_id": fmt.Sprintf("%s-%s", executionID, tc.ID),
                             })
                         } else {
-                            logger.ToolInfo("", fmt.Sprintf("工具执行成功: %s", tc.Function.Name), map[string]interface{}{
+                            logger.ToolInfo("", fmt.Sprintf("工具执行成功: %s (callID: %s)", tc.Function.Name, tc.ID), map[string]interface{}{
                                 "tool_name": tc.Function.Name,
+                                "tool_call_id": tc.ID,
                                 "result_length": len(result),
                                 "execution_id": executionID,
+                                "unique_tool_id": fmt.Sprintf("%s-%s", executionID, tc.ID),
                             })
                         }
                         close(toolResp) // 通知流转发器工具执行完成
@@ -595,15 +600,17 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
     // 首先检查是否为本地工具
     if localRegistry != nil {
         if _, exists := localRegistry.GetTool(toolCall.Function.Name); exists {
-            logger.ToolInfo("", fmt.Sprintf("调用本地工具: %s", toolCall.Function.Name), map[string]interface{}{
+            logger.ToolInfo("", fmt.Sprintf("调用本地工具: %s (callID: %s)", toolCall.Function.Name, toolCall.ID), map[string]interface{}{
                 "tool_name": toolCall.Function.Name,
+                "tool_call_id": toolCall.ID,
                 "arguments": arguments,
             })
 
             result, err := localRegistry.ExecuteTool(ctx, toolCall.Function.Name, arguments, resp)
             if err != nil {
-                logger.ToolError("", fmt.Sprintf("本地工具执行失败: %s", toolCall.Function.Name), map[string]interface{}{
+                logger.ToolError("", fmt.Sprintf("本地工具执行失败: %s (callID: %s)", toolCall.Function.Name, toolCall.ID), map[string]interface{}{
                     "tool_name": toolCall.Function.Name,
+                    "tool_call_id": toolCall.ID,
                     "error": err.Error(),
                 })
                 resp <- &common.LLMResponse{
@@ -656,30 +663,34 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
     }
 
     if targetSession == nil {
-        logger.ToolError("", fmt.Sprintf("工具未找到: %s", toolCall.Function.Name), map[string]interface{}{
+        logger.ToolError("", fmt.Sprintf("工具未找到: %s (callID: %s)", toolCall.Function.Name, toolCall.ID), map[string]interface{}{
             "tool_name": toolCall.Function.Name,
+            "tool_call_id": toolCall.ID,
             "available_sessions": len(tools),
         })
         return "", fmt.Errorf("tool %s not found in any connected session", toolCall.Function.Name)
     }
 
     // 调用MCP工具
-    logger.ToolInfo("", fmt.Sprintf("调用MCP工具: %s", toolCall.Function.Name), map[string]interface{}{
+    logger.ToolInfo("", fmt.Sprintf("调用MCP工具: %s (callID: %s)", toolCall.Function.Name, toolCall.ID), map[string]interface{}{
         "tool_name": toolCall.Function.Name,
+        "tool_call_id": toolCall.ID,
         "arguments": arguments,
     })
 
     result, _, err := targetSession.CallTool(ctx, toolCall.Function.Name, arguments, resp)
     if err != nil {
-        logger.ToolError("", fmt.Sprintf("MCP工具执行失败: %s", toolCall.Function.Name), map[string]interface{}{
+        logger.ToolError("", fmt.Sprintf("MCP工具执行失败: %s (callID: %s)", toolCall.Function.Name, toolCall.ID), map[string]interface{}{
             "tool_name": toolCall.Function.Name,
+            "tool_call_id": toolCall.ID,
             "error": err.Error(),
         })
         return "", fmt.Errorf("tool execution failed: %w", err)
     }
 
-    logger.ToolInfo("", fmt.Sprintf("MCP工具执行成功: %s", toolCall.Function.Name), map[string]interface{}{
+    logger.ToolInfo("", fmt.Sprintf("MCP工具执行成功: %s (callID: %s)", toolCall.Function.Name, toolCall.ID), map[string]interface{}{
         "tool_name": toolCall.Function.Name,
+        "tool_call_id": toolCall.ID,
         "result_length": len(fmt.Sprintf("%v", result)),
     })
 
@@ -785,7 +796,7 @@ func (q *OpenaiCli) getFinalResponse(ctx context.Context, messages []common.LLMM
 }
 
 // forwardToolStream 转发工具流到主响应通道，添加工具标识信息
-func (q *OpenaiCli) forwardToolStream(ctx context.Context, toolName, executionID string, toolResp <-chan *common.LLMResponse, resp chan<- *common.LLMResponse) {
+func (q *OpenaiCli) forwardToolStream(ctx context.Context, toolName, executionID, toolCallID string, toolResp <-chan *common.LLMResponse, resp chan<- *common.LLMResponse) {
     for {
         select {
         case <-ctx.Done():
@@ -802,6 +813,7 @@ func (q *OpenaiCli) forwardToolStream(ctx context.Context, toolName, executionID
             // 为工具响应添加标识信息
             toolMsg.ToolExecutionID = executionID
             toolMsg.ToolName = toolName
+            toolMsg.ToolCallID = toolCallID  // 添加工具调用唯一标识  这个是后续解析每个工具的流式不混乱的关键设置 现在先不做
             toolMsg.IsToolData = true
 
             // 转发到主响应通道
