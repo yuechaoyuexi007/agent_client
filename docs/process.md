@@ -1646,3 +1646,91 @@ func (s *Session) CallTool(ctx context.Context, name string, arguments map[strin
 4. **工具执行监控**: 性能指标和错误追踪
 
 这个项目已经从简单的演示客户端发展为**企业级AI代理服务平台**，具备了生产环境所需的所有核心能力。
+
+---
+
+## 🗂️ 项目结构重构 (2025年9月29日)
+
+### 重构目标
+将项目从扁平化结构重构为清晰的分层架构，便于代码维护和功能扩展。
+
+### 重构前结构
+```
+agent_client/
+├── *.go (所有Go文件混合在根目录)
+├── *.md (文档文件散落各处)
+├── test_*.py (测试文件混合)
+├── common/ (通用类型)
+└── mcp/ (MCP功能)
+```
+
+### 重构后结构
+```
+agent_client/
+├── main.go                        # 主程序入口
+├── internal/                      # 内部代码，按功能分类
+│   ├── server/                   # 服务器相关
+│   │   └── openai_server.go      # OpenAI兼容HTTP服务器
+│   ├── client/                   # 客户端相关
+│   │   ├── client_openai.go      # OpenAI客户端实现
+│   │   └── llm.go                # LLM接口定义
+│   ├── tools/                    # 工具相关
+│   │   └── local_tools.go        # 本地工具注册表
+│   └── utils/                    # 工具函数
+│       └── safego.go             # 安全goroutine工具
+├── pkg/                          # 公共包，可重用
+│   ├── common/                   # 通用类型
+│   │   └── types.go
+│   └── mcp/                      # MCP功能包
+│       ├── session.go
+│       └── session_test.go
+├── docs/                         # 文档
+├── tests/                        # 测试
+├── prompt/                       # Prompt版本管理
+└── CLAUDE.md                     # 项目说明文档
+```
+
+### 重构技术要点
+
+1. **包结构重新设计**
+   - `internal/`: 内部代码，外部不可导入
+   - `pkg/`: 公共包，可被其他项目重用
+   - 按功能分组：server、client、tools、utils
+
+2. **导入路径更新**
+   - `main.go` 导入 `internal/client`、`internal/server`、`internal/tools`
+   - 包内导入统一使用 `agent_client/pkg/` 前缀
+   - 跨包引用通过明确的包名限定符
+
+3. **包声明修改**
+   - `internal/server/openai_server.go`: `package server`
+   - `internal/client/`: `package client`
+   - `internal/tools/`: `package tools`
+   - `internal/utils/`: `package utils`
+
+4. **函数调用更新**
+   - `NewOpenaiCli()` → `client.NewOpenaiCli()`
+   - `NewLocalToolRegistry()` → `tools.NewLocalToolRegistry()`
+   - `SafeGo()` → `utils.SafeGo()`
+
+5. **类型引用更新**
+   - `LLMRepository` → `client.LLMRepository`
+   - `LocalToolRegistry` → `tools.LocalToolRegistry`
+   - `LocalTool` → `tools.LocalTool`
+
+### 重构收益
+
+1. **代码组织清晰**：功能模块分离，职责明确
+2. **便于维护扩展**：新功能可按类别放入对应目录
+3. **遵循Go标准**：符合Go项目标准布局规范
+4. **降低耦合度**：通过包边界控制依赖关系
+5. **提升可读性**：目录结构即文档，一目了然
+
+### 验证结果
+- ✅ 项目构建成功 (`go build -o agent_client .`)
+- ✅ 所有功能保持不变
+- ✅ 导入路径正确更新
+- ✅ 包声明和函数调用正确修改
+- ✅ 文档同步更新
+
+这次重构为项目后续发展奠定了坚实的架构基础。

@@ -14,7 +14,7 @@ import (
     "sync"
     "time"
     "github.com/google/uuid"
-    "agent_client/common"
+    "agent_client/pkg/common"
 )
 
 // MCPTransport 传输类型

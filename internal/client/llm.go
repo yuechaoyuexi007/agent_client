@@ -1,10 +1,11 @@
-package main
+package client
 
 import (
     "context"
 
-    "agent_client/common"
-    "agent_client/mcp"
+    "agent_client/internal/tools"
+    "agent_client/pkg/common"
+    "agent_client/pkg/mcp"
 
     "github.com/sashabaranov/go-openai"
 )
@@ -13,7 +14,7 @@ import (
 type LLMRepository interface {
     Chat(ctx context.Context, messages []common.LLMMessage, temp float64) (*common.LLMResponse, error)
     ChatStream(ctx context.Context, messages []common.LLMMessage, temp float64) (chan *common.LLMResponse, error)
-    ChatStreamWithTools(ctx context.Context, messages []common.LLMMessage, tools []*mcp.Session, localRegistry *LocalToolRegistry,is_tool_show bool) (chan *common.LLMResponse, error)
+    ChatStreamWithTools(ctx context.Context, messages []common.LLMMessage, tools []*mcp.Session, localRegistry *tools.LocalToolRegistry,is_tool_show bool) (chan *common.LLMResponse, error)
     ChatWithPrompt(ctx context.Context, PromptId string, PromptParam map[string]any) (*common.LLMResponse, error)
     ChatStreamWithPrompt(ctx context.Context, PromptId string, PromptParam map[string]any) (chan *common.LLMResponse, error)
 }

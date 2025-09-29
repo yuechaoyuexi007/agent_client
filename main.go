@@ -4,12 +4,15 @@ import (
     "fmt"
     "log"
 
-    "agent_client/mcp"
+    "agent_client/internal/client"
+    "agent_client/internal/server"
+    "agent_client/internal/tools"
+    "agent_client/pkg/mcp"
 )
 
 func main() {
     // 创建OpenAI客户端
-    openaiClient := NewOpenaiCli()
+    openaiClient := client.NewOpenaiCli()
 
     fmt.Println("初始化MCP服务器...")
 
@@ -42,7 +45,7 @@ func main() {
     fmt.Printf("MCP initialized with %d servers\n", len(mcpSessions))
 
     // 创建本地工具注册表
-    localRegistry := NewLocalToolRegistry()
+    localRegistry := tools.NewLocalToolRegistry()
     fmt.Printf("本地工具注册表已创建，包含 %d 个工具\n", len(localRegistry.ListTools()))
 
     // 配置系统提示词
@@ -251,8 +254,8 @@ When creating content:
 Remember: You are not just executing commands but engaging in meaningful dialogue while accomplishing tasks. Every interaction should feel natural, helpful, and appropriately matched to the user's needs and style.`
 
     // 创建OpenAI兼容服务器
-    server := NewOpenAICompatibleServer(openaiClient, mcpSessions, localRegistry, ":8080", "agent-local", systemPrompt)
+    srv := server.NewOpenAICompatibleServer(openaiClient, mcpSessions, localRegistry, ":8080", "agent-local", systemPrompt)
 
     // 启动OpenAI兼容服务器
-    log.Fatal(server.Start())
+    log.Fatal(srv.Start())
 }

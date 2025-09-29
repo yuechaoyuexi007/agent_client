@@ -46,7 +46,7 @@ def test_chat_completion(stream=False):
     payload = {
         "model": "agent-local",
         "messages": [
-            {"role": "user", "content":query5}
+            {"role": "user", "content":query4}
         ],
         "stream": stream,
         "is_tool_show":True

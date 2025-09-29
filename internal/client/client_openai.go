@@ -1,4 +1,4 @@
-package main
+package client
 
 import (
     "context"
@@ -9,8 +9,10 @@ import (
     "strings"
     "sync"
 
-    "agent_client/common"
-    "agent_client/mcp"
+    "agent_client/internal/tools"
+    "agent_client/internal/utils"
+    "agent_client/pkg/common"
+    "agent_client/pkg/mcp"
 
     "github.com/google/uuid"
     "github.com/sashabaranov/go-openai"
@@ -75,7 +77,7 @@ func (q *OpenaiCli) Chat(ctx context.Context, messages []common.LLMMessage, temp
 
 func (q *OpenaiCli) ChatStream(ctx context.Context, messages []common.LLMMessage, temp float64) (chan *common.LLMResponse, error) {
     resp := make(chan *common.LLMResponse, 1024)
-    SafeGo(ctx, func() {
+    utils.SafeGo(ctx, func() {
         var err error
         code := new(int)
         *code = 0
@@ -163,7 +165,7 @@ func (q *OpenaiCli) ChatWithPrompt(ctx context.Context, promptId string, promptP
 
 func (q *OpenaiCli) ChatStreamWithPrompt(ctx context.Context, promptId string, promptParam map[string]any) (chan *common.LLMResponse, error) {
     resp := make(chan *common.LLMResponse, 1024)
-    SafeGo(ctx, func() {
+    utils.SafeGo(ctx, func() {
         var err error
         code := new(int)
         *code = 0
@@ -202,9 +204,9 @@ func (q *OpenaiCli) ChatStreamWithPrompt(ctx context.Context, promptId string, p
     return resp, nil
 }
 
-func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.LLMMessage, tools []*mcp.Session, localRegistry *LocalToolRegistry,is_tool_show bool) (chan *common.LLMResponse, error) {
+func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.LLMMessage, tools []*mcp.Session, localRegistry *tools.LocalToolRegistry,is_tool_show bool) (chan *common.LLMResponse, error) {
     resp := make(chan *common.LLMResponse, 1024)
-    SafeGo(ctx, func() {
+    utils.SafeGo(ctx, func() {
         // 复制消息避免修改原始数组
         currentMessages := make([]common.LLMMessage, len(messages))
         copy(currentMessages, messages)
@@ -280,14 +282,14 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
                     wg.Add(1)
                     // 捕获toolCall变量避免循环变量问题
                     tc := toolCall
-                    SafeGo(ctx, func() {
+                    utils.SafeGo(ctx, func() {
                         defer wg.Done()
 
                         // 为每个工具创建专用通道
                         toolResp := make(chan *common.LLMResponse, 100)
 
                         // 启动工具专用流转发器
-                        SafeGo(ctx, func() {
+                        utils.SafeGo(ctx, func() {
                             q.forwardToolStream(ctx, tc.Function.Name, executionID, toolResp, resp)
                         })
 
@@ -305,7 +307,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
                 }
 
                 // 等待所有工具执行完成
-                SafeGo(ctx, func() {
+                utils.SafeGo(ctx, func() {
                     wg.Wait()
                     close(resultsChan)
                 })
@@ -359,11 +361,11 @@ type ToolInfo struct {
     Parameters  map[string]interface{} `json:"parameters"`
     Session     *mcp.Session           `json:"-"`
     IsLocal     bool                   `json:"is_local"`     // 标识是否为本地工具
-    LocalTool   *LocalTool             `json:"-"`           // 本地工具引用
+    LocalTool   *tools.LocalTool       `json:"-"`           // 本地工具引用
 }
 
 // collectAvailableTools 收集所有可用工具
-func (q *OpenaiCli) collectAvailableTools(ctx context.Context, tools []*mcp.Session, localRegistry *LocalToolRegistry) []ToolInfo {
+func (q *OpenaiCli) collectAvailableTools(ctx context.Context, tools []*mcp.Session, localRegistry *tools.LocalToolRegistry) []ToolInfo {
     var availableTools []ToolInfo
 
     // 首先添加本地工具
@@ -563,7 +565,7 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
 }
 
 // executeToolCall 执行工具调用
-func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCall, tools []*mcp.Session, localRegistry *LocalToolRegistry, resp chan *common.LLMResponse) (string, error) {
+func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCall, tools []*mcp.Session, localRegistry *tools.LocalToolRegistry, resp chan *common.LLMResponse) (string, error) {
     // 解析工具参数
     messageID := uuid.New().String()
     var arguments map[string]interface{}

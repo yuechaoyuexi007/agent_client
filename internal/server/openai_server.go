@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"context"
@@ -9,17 +9,19 @@ import (
 	"strings"
 	"time"
 
-	"agent_client/common"
-	"agent_client/mcp"
+	"agent_client/internal/client"
+	"agent_client/internal/tools"
+	"agent_client/pkg/common"
+	"agent_client/pkg/mcp"
 
 	"github.com/sashabaranov/go-openai"
 )
 
 // OpenAICompatibleServer OpenAI兼容的HTTP服务器
 type OpenAICompatibleServer struct {
-	openaiClient  LLMRepository
+	openaiClient  client.LLMRepository
 	mcpSessions   []*mcp.Session
-	localRegistry *LocalToolRegistry
+	localRegistry *tools.LocalToolRegistry
 	port          string
 	modelName     string
 	systemPrompt  string
@@ -95,7 +97,7 @@ type ErrorDetail struct {
 }
 
 // NewOpenAICompatibleServer 创建OpenAI兼容服务器
-func NewOpenAICompatibleServer(openaiClient LLMRepository, mcpSessions []*mcp.Session, localRegistry *LocalToolRegistry, port string, modelName string, systemPrompt string) *OpenAICompatibleServer {
+func NewOpenAICompatibleServer(openaiClient client.LLMRepository, mcpSessions []*mcp.Session, localRegistry *tools.LocalToolRegistry, port string, modelName string, systemPrompt string) *OpenAICompatibleServer {
 	return &OpenAICompatibleServer{
 		openaiClient:  openaiClient,
 		mcpSessions:   mcpSessions,

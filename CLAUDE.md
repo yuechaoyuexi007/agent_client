@@ -6,38 +6,65 @@
 
 这是一个基于Go的AI智能代理服务器，提供OpenAI兼容的HTTP API接口，集成了模型上下文协议(MCP)和本地工具支持。该应用程序实现了一个完整的AI代理服务，支持流式聊天、工具调用和智能文本处理功能。
 
+### 项目结构
+
+```
+agent_client/
+├── main.go                        # 主程序入口
+├── internal/                      # 内部代码，按功能分类
+│   ├── server/                   # 服务器相关
+│   │   └── openai_server.go      # OpenAI兼容HTTP服务器
+│   ├── client/                   # 客户端相关
+│   │   ├── client_openai.go      # OpenAI客户端实现
+│   │   └── llm.go                # LLM接口定义
+│   ├── tools/                    # 工具相关
+│   │   └── local_tools.go        # 本地工具注册表
+│   └── utils/                    # 工具函数
+│       └── safego.go             # 安全goroutine工具
+├── pkg/                          # 公共包，可重用
+│   ├── common/                   # 通用类型
+│   │   └── types.go
+│   └── mcp/                      # MCP功能包
+│       ├── session.go
+│       └── session_test.go
+├── docs/                         # 文档
+├── tests/                        # 测试
+├── prompt/                       # Prompt版本管理
+└── CLAUDE.md                     # 项目说明文档
+```
+
 ### 核心架构
 
 - **主应用程序** (`main.go`): 配置系统提示词并启动OpenAI兼容HTTP服务器
-- **OpenAI兼容服务器** (`openai_server.go`): 实现完整的OpenAI API兼容接口，支持流式响应
-- **LLM客户端** (`client_openai.go`): 处理与远程LLM API的通信，包括流式聊天和工具调用
-- **本地工具注册表** (`local_tools.go`): 管理内置工具和第三方API工具调用
-- **LLM接口** (`llm.go`): 定义LLM交互的通用接口和数据结构
-- **通用类型包** (`common/`): 存放共享的数据类型定义，避免循环依赖
-- **MCP包** (`mcp/`): 包含MCP(模型上下文协议)会话管理和工具调用功能
+- **OpenAI兼容服务器** (`internal/server/openai_server.go`): 实现完整的OpenAI API兼容接口，支持流式响应
+- **LLM客户端** (`internal/client/client_openai.go`): 处理与远程LLM API的通信，包括流式聊天和工具调用
+- **本地工具注册表** (`internal/tools/local_tools.go`): 管理内置工具和第三方API工具调用
+- **LLM接口** (`internal/client/llm.go`): 定义LLM交互的通用接口和数据结构
+- **通用类型包** (`pkg/common/`): 存放共享的数据类型定义，避免循环依赖
+- **MCP包** (`pkg/mcp/`): 包含MCP(模型上下文协议)会话管理和工具调用功能
 
 ### 核心组件
 
 **LLM集成**:
-- `client_openai.go:17`中的`OpenaiCli`结构体处理所有OpenAI API交互
+- `internal/client/client_openai.go:17`中的`OpenaiCli`结构体处理所有OpenAI API交互
 - 支持流式聊天、工具调用和基于提示的对话
-- `client_openai.go:203`的`ChatStreamWithTools`函数协调工具调用工作流程
+- `internal/client/client_openai.go:203`的`ChatStreamWithTools`函数协调工具调用工作流程
 
 **MCP集成**:
-- `mcp/session.go`中的`Session`结构体管理与MCP服务器的连接
+- `pkg/mcp/session.go`中的`Session`结构体管理与MCP服务器的连接
 - 支持多种传输类型：stdio、websocket、SSE、HTTP stream和HTTP
 - `MCPManager`处理多个MCP服务器配置和会话
 - `CallTool`函数支持流式数据传输，通过`chan *common.LLMResponse`实时返回工具执行过程
 - HTTP传输类型的MCP工具支持Server-Sent Events流式响应
 
 **通用类型系统**:
-- `common/types.go`中定义了所有共享的数据类型
+- `pkg/common/types.go`中定义了所有共享的数据类型
 - 核心类型：`LLMMessage`、`LLMResponse`、`Usage`、`Status`等
 - 避免了main包和mcp包之间的循环依赖问题
 - 支持跨包的流式数据传输（`chan *common.LLMResponse`）
 
 **本地工具集成**:
-- `local_tools.go`中的`LocalToolRegistry`管理本地工具注册表
+- `internal/tools/local_tools.go`中的`LocalToolRegistry`管理本地工具注册表
 - 内置15个本地工具：
   - 基础工具：随机数生成、时间戳获取、字符串处理、数学计算、乘法计算
   - 智能文本处理工具：文本润色、文本缩写、文本续写、文本扩写
@@ -98,12 +125,12 @@ timeout 10s go run .
 ### 测试
 ```bash
 # 专门运行MCP包测试
-go test ./mcp
+go test ./pkg/mcp
 
 # API功能测试
-python test_openai_api.py
+python tests/test_openai_api.py
 
-# curl命令测试示例可参考 openai_curl_examples.md
+# curl命令测试示例可参考 docs/openai_curl_examples.md
 ```
 
 ### 依赖管理
@@ -137,7 +164,7 @@ go version
 
 ### 项目配置
 
-**LLM API配置** (`client_openai.go:24-28`):
+**LLM API配置** (`internal/client/client_openai.go:24-28`):
 ```go
 openaiConf := openai.DefaultConfig("你的API密钥")
 openaiConf.BaseURL = "https://imodel.xfinfr.com/api/v1"
@@ -153,7 +180,7 @@ server := NewOpenAICompatibleServer(openaiClient, mcpSessions, localRegistry, ":
 - 模型名: `agent-local`
 - 系统提示词: `systemPrompt`
 
-**VoiceCloud API配置** (`local_tools.go:529-531`):
+**VoiceCloud API配置** (`internal/tools/local_tools.go:529-531`):
 ```go
 const (
     VoiceCloudAPIBaseURL = "https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt"
@@ -206,10 +233,10 @@ mcpConfigs := []*mcp.MCPServerConfig{
 - 通过common包实现跨包类型共享，支持完整的流式工具调用链路
 
 ### 架构优化
-- **通用类型系统**：通过`common`包避免循环依赖，实现清晰的包架构
+- **通用类型系统**：通过`pkg/common`包避免循环依赖，实现清晰的包架构
 - **流式数据传输**：统一使用`chan *common.LLMResponse`进行跨包流式数据传输
 - **并发工具执行架构**：部分解决了"地狱级难度"的并发工具调用问题
-  - `client_openai.go:278-349`中的并发执行器使用`sync.WaitGroup`协调多工具执行
+  - `internal/client/client_openai.go:278-349`中的并发执行器使用`sync.WaitGroup`协调多工具执行
   - 通过`SafeGo`实现真正的goroutine并行：for循环立即启动所有工具的goroutine
   - `forwardToolStream`方法处理单工具流转发，添加详细调试日志和工具标识信息
   - **通道关闭机制**：`toolResp`通道在工具执行完成后立即关闭，`forwardToolStream`随即退出
@@ -220,7 +247,7 @@ mcpConfigs := []*mcp.MCPServerConfig{
 - **工具调用优化**：支持`is_tool_show`参数控制工具调用过程的可见性
 
 ### 配置要求
-- 需要在`client_openai.go:24`处配置有效的LLM API密钥
+- 需要在`internal/client/client_openai.go:24`处配置有效的LLM API密钥
 - 工具调用最大轮次限制为60次迭代
 - 项目要求Go 1.21+版本
 
@@ -230,3 +257,4 @@ mcpConfigs := []*mcp.MCPServerConfig{
     1. 使用中文记录文档
     2. 功能和作用简洁记录在CLAUDE.md的合适位置
     3. 详细修改记录在process.md的合适位置 
+    4. 要去除过时的，不符合当前项目的文档部分

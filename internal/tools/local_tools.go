@@ -1,4 +1,4 @@
-package main
+package tools
 
 import (
 	"bufio"
@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"agent_client/common"
+	"agent_client/pkg/common"
 )
 
 // LocalToolFunc 本地工具函数类型
