@@ -1,0 +1,34 @@
+server:
+    port: "8080"
+    host: 0.0.0.0
+    model_name: agent-local
+openai:
+    api_key: sk-Qs8w7URjkJbTSNZRwuAIT7gCFiteCJPI
+    base_url: https://imodel.xfinfr.com/api/v1
+    model: deepseek-v3-0324
+    max_rounds: 60
+mcp:
+    servers:
+        - name: test-mcp
+          transport: http
+          url: http://172.31.114.60:7004/mcp
+          headers:
+            Accept: application/json, text/event-stream
+          enabled: true
+          timeout:
+            seconds: 30
+voicecloud:
+    base_url: https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt
+    api_key: sk-EPFuMQ1rJpAV5GjlEI3LwQFncA5cmC3V
+    timeout: 30
+logger:
+    level: INFO
+    dir: ./logs
+    rotation:
+        max_size_mb: 100
+        max_age_days: 30
+        max_backups: 30
+        compress: true
+system:
+    version: 1.0.0
+    environment: development

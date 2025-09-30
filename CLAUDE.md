@@ -121,14 +121,23 @@ agent_client/
 # 构建应用程序
 go build -o agent_client .
 
-# 直接运行服务器（默认端口:8080）
-go run .
+# 使用默认配置文件运行（config.yaml）
+./agent_client
 
-# 使用10秒超时运行
-timeout 10s go run .
+# 使用自定义配置文件运行
+./agent_client --config /path/to/your/config.yaml
+
+# 使用环境变量覆盖配置
+OPENAI_API_KEY=your-key VOICECLOUD_API_KEY=your-key ./agent_client
+
+# 查看帮助信息
+./agent_client --help
+
+# 开发模式运行（使用go run）
+go run . --config config.yaml
 
 # 启动后可以访问：
-# http://localhost:8080/health - 健康检查
+# http://localhost:8080/health - 健康检查（端口可在配置中修改）
 # http://localhost:8080/v1/models - 模型列表
 # http://localhost:8080/v1/chat/completions - 聊天完成API
 ```
@@ -178,33 +187,94 @@ go version
 
 ### 项目配置
 
-**LLM API配置** (`internal/client/client_openai.go:24-28`):
-```go
-openaiConf := openai.DefaultConfig("你的API密钥")
-openaiConf.BaseURL = "https://imodel.xfinfr.com/api/v1"
-model: "k2"
-round: 60  // 最大工具调用轮次
+项目采用**YAML配置文件 + 环境变量覆盖**的配置管理方案，支持灵活的部署和开发环境配置。
+
+#### 配置文件结构
+
+**主配置文件** (`config.yaml`):
+```yaml
+server:
+  port: "8080"
+  host: "0.0.0.0"
+  model_name: "agent-local"
+
+openai:
+  api_key: "your-openai-api-key"  # 或使用环境变量 OPENAI_API_KEY
+  base_url: "https://imodel.xfinfr.com/api/v1"
+  model: "deepseek-v3-0324"
+  max_rounds: 60
+
+mcp:
+  servers:
+    - name: "test-mcp"
+      transport: "http"
+      url: "http://172.31.114.60:7004/mcp"
+      enabled: true
+      timeout:
+        seconds: 30
+
+voicecloud:
+  base_url: "https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt"
+  api_key: "your-voicecloud-api-key"  # 或使用环境变量 VOICECLOUD_API_KEY
+  timeout: 30
+
+logger:
+  level: "INFO"
+  dir: "./logs"
+  rotation:
+    max_size_mb: 100
+    max_age_days: 30
+    max_backups: 30
+    compress: true
+
+system:
+  version: "1.0.0"
+  environment: "development"
 ```
 
-**HTTP服务器配置** (`main.go:254`):
-```go
-server := NewOpenAICompatibleServer(openaiClient, mcpSessions, localRegistry, ":8080", "agent-local", systemPrompt)
-```
-- 端口: `:8080`
-- 模型名: `agent-local`
-- 系统提示词: `systemPrompt`
+#### 环境变量配置
 
-**VoiceCloud API配置** (`internal/tools/local_tools.go:529-531`):
-```go
-const (
-    VoiceCloudAPIBaseURL = "https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt"
-    VoiceCloudAPIKey     = "sk-EPFuMQ1rJpAV5GjlEI3LwQFncA5cmC3V"
-)
+**支持的环境变量** (`.env.example`):
+```bash
+# OpenAI配置
+OPENAI_API_KEY=your-openai-api-key-here
+OPENAI_BASE_URL=https://imodel.xfinfr.com/api/v1
+OPENAI_MODEL=deepseek-v3-0324
+OPENAI_MAX_ROUNDS=60
+
+# VoiceCloud配置
+VOICECLOUD_API_KEY=your-voicecloud-api-key-here
+VOICECLOUD_BASE_URL=https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt
+
+# 服务器配置
+SERVER_PORT=8080
+SERVER_HOST=0.0.0.0
+SERVER_MODEL_NAME=agent-local
+
+# 日志配置
+LOG_LEVEL=INFO
+LOG_DIR=./logs
+
+# 系统配置
+ENVIRONMENT=development
+VERSION=1.0.0
 ```
 
-**MCP服务器配置** (`main.go:17-29`):
-```go
-mcpConfigs := []*mcp.MCPServerConfig{
+#### 配置优先级
+
+1. **环境变量** (最高优先级)
+2. **YAML配置文件**
+3. **默认值** (最低优先级)
+
+#### 配置管理特性
+
+- **自动创建**: 首次运行时自动创建默认配置文件
+- **配置验证**: 启动时验证必需配置项
+- **敏感信息保护**: 支持环境变量覆盖敏感配置
+- **命令行指定**: 支持 `--config` 参数指定配置文件路径
+- **配置摘要**: 启动时打印配置摘要(隐藏敏感信息)
+
+**旧的硬编码配置方式已被完全替换，现在所有配置都通过配置系统管理。**
     {
         Name:      "test-mcp",
         Transport: "http",
@@ -264,9 +334,11 @@ mcpConfigs := []*mcp.MCPServerConfig{
 - **企业级并发安全**：完全的请求隔离、流式响应隔离、无状态共享，确保高并发场景下的数据安全
 
 ### 配置要求
-- 需要在`internal/client/client_openai.go:24`处配置有效的LLM API密钥
-- 工具调用最大轮次限制为60次迭代
-- 项目要求Go 1.21+版本
+- **必须配置有效的API密钥**: 通过配置文件或环境变量设置OpenAI和VoiceCloud API密钥
+- **配置文件管理**: 首次运行会自动创建`config.yaml`，请根据实际情况修改
+- **环境变量优先**: 生产环境建议使用环境变量覆盖敏感配置
+- **工具调用限制**: 最大轮次60次迭代（可配置）
+- **系统要求**: Go 1.21+版本
 
 ### 开发注意事项
 - IMPORTANT：当需要执行脚本或者命令来验证修复时，不要执行，直接告诅该怎么做

@@ -9,6 +9,7 @@ import (
     "strings"
     "sync"
 
+    "agent_client/internal/config"
     "agent_client/internal/logger"
     "agent_client/internal/tools"
     "agent_client/internal/utils"
@@ -25,13 +26,13 @@ type OpenaiCli struct {
     round  int32
 }
 
-func NewOpenaiCli() *OpenaiCli {
-    openaiConf := openai.DefaultConfig("sk-Qs8w7URjkJbTSNZRwuAIT7gCFiteCJPI")
-    openaiConf.BaseURL = "https://imodel.xfinfr.com/api/v1"
+func NewOpenaiCli(cfg config.OpenAIConfig) *OpenaiCli {
+    openaiConf := openai.DefaultConfig(cfg.APIKey)
+    openaiConf.BaseURL = cfg.BaseURL
     return &OpenaiCli{
         client: openai.NewClientWithConfig(openaiConf),
-        model:  "deepseek-v3-0324",
-        round:  60,
+        model:  cfg.Model,
+        round:  cfg.MaxRounds,
     }
 }
 

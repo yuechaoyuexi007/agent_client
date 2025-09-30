@@ -1,77 +1,98 @@
 package main
 
 import (
-    "log"
+	"flag"
+	"log"
 
-    "agent_client/internal/client"
-    "agent_client/internal/logger"
-    "agent_client/internal/server"
-    "agent_client/internal/tools"
-    "agent_client/pkg/mcp"
+	"agent_client/internal/client"
+	"agent_client/internal/config"
+	"agent_client/internal/logger"
+	"agent_client/internal/server"
+	"agent_client/internal/tools"
+	"agent_client/pkg/mcp"
 )
 
 func main() {
-    // 初始化日志系统
-    logConfig := logger.DefaultRotationConfig()
-    if err := logger.InitGlobalLogger("./logs", logger.INFO, logConfig); err != nil {
-        log.Fatalf("初始化日志系统失败: %v", err)
-    }
-    defer logger.CloseGlobalLogger()
+	// 解析命令行参数
+	var configPath string
+	flag.StringVar(&configPath, "config", "config.yaml", "配置文件路径")
+	flag.Parse()
 
-    // 记录系统启动
-    logger.SystemInfo("🚀 系统启动", map[string]interface{}{
-        "version": "1.0.0",
-        "log_config": map[string]interface{}{
-            "max_size": logConfig.MaxSize,
-            "max_age_days": int(logConfig.MaxAge.Hours() / 24),
-            "max_backups": logConfig.MaxBackups,
-        },
-    })
+	// 加载配置
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		log.Fatalf("加载配置失败: %v", err)
+	}
 
-    // 创建OpenAI客户端
-    openaiClient := client.NewOpenaiCli()
+	// 打印配置摘要
+	cfg.PrintConfigSummary()
 
-    logger.SystemInfo("正在启动智能代理服务器")
-    logger.SystemInfo("正在初始化MCP服务器")
+	// 初始化日志系统
+	logConfig := &logger.RotationConfig{
+		MaxSize:    cfg.GetLoggerMaxSize(),
+		MaxAge:     cfg.GetLoggerMaxAge(),
+		MaxBackups: cfg.Logger.Rotation.MaxBackups,
+		Compress:   cfg.Logger.Rotation.Compress,
+	}
 
-    // 配置MCP服务器
-    mcpConfigs := []*mcp.MCPServerConfig{
-        {
-            Name:      "test-mcp",
-            Transport: "http",
-            URL:       "http://172.31.114.60:7004/mcp",
-            Headers: map[string]string{
-                "Accept": "application/json, text/event-stream",
-            },
-            Enabled: true,
-            Timeout: struct {
-                Seconds int64 `json:"seconds"`
-            }{Seconds: 30},
-        },
-    }
+	logLevel := logger.INFO
+	switch cfg.GetLogLevel() {
+	case "DEBUG":
+		logLevel = logger.DEBUG
+	case "WARN":
+		logLevel = logger.WARN
+	case "ERROR":
+		logLevel = logger.ERROR
+	}
 
-    // 创建MCP管理器
-    mcpManager := mcp.NewMCPManager(mcpConfigs)
-    defer mcpManager.CloseAll()
+	if err := logger.InitGlobalLogger(cfg.Logger.Dir, logLevel, logConfig); err != nil {
+		log.Fatalf("初始化日志系统失败: %v", err)
+	}
+	defer logger.CloseGlobalLogger()
 
-    // 获取所有会话
-    sessions := mcpManager.ListSessions()
-    var mcpSessions []*mcp.Session
-    for _, session := range sessions {
-        mcpSessions = append(mcpSessions, session)
-    }
-    logger.SystemInfo("MCP服务器初始化完成", map[string]interface{}{
-        "mcp_servers": len(mcpSessions),
-    })
+	// 记录系统启动
+	logger.SystemInfo("🚀 系统启动", map[string]interface{}{
+		"version":     cfg.System.Version,
+		"environment": cfg.System.Environment,
+		"config_file": configPath,
+		"log_config": map[string]interface{}{
+			"max_size_mb":  cfg.Logger.Rotation.MaxSizeMB,
+			"max_age_days": cfg.Logger.Rotation.MaxAgeDays,
+			"max_backups":  cfg.Logger.Rotation.MaxBackups,
+		},
+	})
 
-    // 创建本地工具注册表
-    localRegistry := tools.NewLocalToolRegistry()
-    logger.SystemInfo("本地工具注册表创建完成", map[string]interface{}{
-        "tool_count": len(localRegistry.ListTools()),
-    })
+	// 创建OpenAI客户端
+	openaiClient := client.NewOpenaiCli(cfg.OpenAI)
 
-    // 配置系统提示词
-    systemPrompt := `You are editverse Assistant, an advanced AI agent created by Iflytek.
+	logger.SystemInfo("正在启动智能代理服务器")
+	logger.SystemInfo("正在初始化MCP服务器")
+
+	// 从配置获取MCP服务器配置
+	mcpConfigs := cfg.ToMCPServerConfigs()
+
+	// 创建MCP管理器
+	mcpManager := mcp.NewMCPManager(mcpConfigs)
+	defer mcpManager.CloseAll()
+
+	// 获取所有会话
+	sessions := mcpManager.ListSessions()
+	var mcpSessions []*mcp.Session
+	for _, session := range sessions {
+		mcpSessions = append(mcpSessions, session)
+	}
+	logger.SystemInfo("MCP服务器初始化完成", map[string]interface{}{
+		"mcp_servers": len(mcpSessions),
+	})
+
+	// 创建本地工具注册表
+	localRegistry := tools.NewLocalToolRegistry(cfg.VoiceCloud)
+	logger.SystemInfo("本地工具注册表创建完成", map[string]interface{}{
+		"tool_count": len(localRegistry.ListTools()),
+	})
+
+	// 配置系统提示词
+	systemPrompt := `You are editverse Assistant, an advanced AI agent created by Iflytek.
 
 # Core Capabilities
 
@@ -275,9 +296,9 @@ When creating content:
 
 Remember: You are not just executing commands but engaging in meaningful dialogue while accomplishing tasks. Every interaction should feel natural, helpful, and appropriately matched to the user's needs and style.`
 
-    // 创建OpenAI兼容服务器
-    srv := server.NewOpenAICompatibleServer(openaiClient, mcpSessions, localRegistry, ":8080", "agent-local", systemPrompt)
+	// 创建OpenAI兼容服务器
+	srv := server.NewOpenAICompatibleServer(openaiClient, mcpSessions, localRegistry, cfg.GetServerAddress(), cfg.Server.ModelName, systemPrompt)
 
-    // 启动OpenAI兼容服务器
-    log.Fatal(srv.Start())
+	// 启动OpenAI兼容服务器
+	log.Fatal(srv.Start())
 }

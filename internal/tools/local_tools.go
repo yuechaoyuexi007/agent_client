@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"agent_client/internal/config"
 	"agent_client/pkg/common"
 )
 
@@ -30,12 +31,17 @@ type LocalTool struct {
 // LocalToolRegistry 本地工具注册表
 type LocalToolRegistry struct {
 	tools map[string]*LocalTool
+	voiceCloudConfig config.VoiceCloudConfig
 }
 
 // NewLocalToolRegistry 创建本地工具注册表
-func NewLocalToolRegistry() *LocalToolRegistry {
+func NewLocalToolRegistry(vcConfig config.VoiceCloudConfig) *LocalToolRegistry {
+	// 设置模块级别的VoiceCloud配置
+	voiceCloudConfig = vcConfig
+
 	registry := &LocalToolRegistry{
 		tools: make(map[string]*LocalTool),
+		voiceCloudConfig: vcConfig,
 	}
 
 	// 注册内置工具
@@ -680,11 +686,8 @@ func multiplyNumbers(ctx context.Context, arguments map[string]interface{}, resp
 	}, nil
 }
 
-// 通用API调用函数和常量
-const (
-	VoiceCloudAPIBaseURL = "https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt"
-	VoiceCloudAPIKey     = "sk-EPFuMQ1rJpAV5GjlEI3LwQFncA5cmC3V"
-)
+// VoiceCloud API配置
+var voiceCloudConfig config.VoiceCloudConfig
 
 // VoiceCloudRequest API请求结构
 type VoiceCloudRequest struct {
@@ -734,14 +737,14 @@ func callVoiceCloudAPI(ctx context.Context, promptID string, promptParam map[str
 	}
 
 	// 创建HTTP请求
-	req, err := http.NewRequestWithContext(ctx, "POST", VoiceCloudAPIBaseURL, bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", voiceCloudConfig.BaseURL, bytes.NewBuffer(jsonData))
 	if err != nil {
 		return "", fmt.Errorf("failed to create request: %v", err)
 	}
 
 	// 设置请求头
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+VoiceCloudAPIKey)
+	req.Header.Set("Authorization", "Bearer "+voiceCloudConfig.APIKey)
 	req.Header.Set("Accept", "text/event-stream")
 
 	// 发送请求
