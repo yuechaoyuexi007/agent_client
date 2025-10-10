@@ -416,6 +416,77 @@ func (r *LocalToolRegistry) registerBuiltinTools() {
 		},
 		Function: resumeGlobalPolish,
 	})
+
+	// ========== 工具依赖测试链 ==========
+	// 工具一：获取用户基础信息
+	r.RegisterTool(&LocalTool{
+		Name:        "tool_step1_get_user_info",
+		Description: "获取用户的基础信息，如姓名、年龄等",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"name": map[string]interface{}{
+					"type":        "string",
+					"description": "用户姓名",
+				},
+				"age": map[string]interface{}{
+					"type":        "integer",
+					"description": "用户年龄",
+				},
+			},
+			"required": []string{"name", "age"},
+		},
+		Function: toolStep1GetUserInfo,
+	})
+
+	// 工具二：处理用户信息（依赖工具一的结果）
+	r.RegisterTool(&LocalTool{
+		Name:        "tool_step2_process_info",
+		Description: "处理用户信息，生成个性化问候语。需要使用tool_step1_get_user_info的结果作为输入",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"user_id": map[string]interface{}{
+					"type":        "string",
+					"description": "从tool_step1_get_user_info获取的用户ID",
+				},
+				"greeting_style": map[string]interface{}{
+					"type":        "string",
+					"description": "问候风格",
+					"enum":        []string{"formal", "casual", "friendly"},
+					"default":     "friendly",
+				},
+			},
+			"required": []string{"user_id"},
+		},
+		Function: toolStep2ProcessInfo,
+	})
+
+	// 工具三：综合结果（依赖工具一和工具二的结果）
+	r.RegisterTool(&LocalTool{
+		Name:        "tool_step3_combine_results",
+		Description: "组合前面两个工具的结果，生成完整的用户报告。需要使用tool_step1_get_user_info和tool_step2_process_info的结果",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"user_id": map[string]interface{}{
+					"type":        "string",
+					"description": "从tool_step1_get_user_info获取的用户ID",
+				},
+				"greeting": map[string]interface{}{
+					"type":        "string",
+					"description": "从tool_step2_process_info获取的问候语",
+				},
+				"include_timestamp": map[string]interface{}{
+					"type":        "boolean",
+					"description": "是否包含时间戳",
+					"default":     true,
+				},
+			},
+			"required": []string{"user_id", "greeting"},
+		},
+		Function: toolStep3CombineResults,
+	})
 }
 
 // 工具实现函数
@@ -1260,6 +1331,141 @@ func resumeGlobalPolish(ctx context.Context, arguments map[string]interface{}, r
 	result, err := callVoiceCloudAPI(ctx, "1960162427423465473", promptParam, resp)
 	if err != nil {
 		return nil, fmt.Errorf("resume global polish API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// ========== 工具依赖测试链实现 ==========
+
+// toolStep1GetUserInfo 工具一：获取用户基础信息
+func toolStep1GetUserInfo(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	// 获取参数
+	nameVal, ok := arguments["name"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: name")
+	}
+	name, ok := nameVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("name parameter must be a string")
+	}
+
+	ageVal, ok := arguments["age"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: age")
+	}
+	age, ok := ageVal.(float64)
+	if !ok {
+		return nil, fmt.Errorf("age parameter must be a number")
+	}
+
+	// 生成用户ID（基于姓名和年龄的简单哈希）
+	userID := fmt.Sprintf("USER_%s_%d_%d", name, int(age), time.Now().Unix()%1000)
+
+	// 构建结果
+	result := map[string]interface{}{
+		"user_id":   userID,
+		"name":      name,
+		"age":       int(age),
+		"timestamp": time.Now().Unix(),
+	}
+
+	return result, nil
+}
+
+// toolStep2ProcessInfo 工具二：处理用户信息，生成问候语
+func toolStep2ProcessInfo(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	// 获取用户ID
+	userIDVal, ok := arguments["user_id"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: user_id")
+	}
+	userID, ok := userIDVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("user_id parameter must be a string")
+	}
+
+	// 获取问候风格（可选）
+	greetingStyle := "friendly"
+	if styleVal, ok := arguments["greeting_style"]; ok {
+		if style, ok := styleVal.(string); ok {
+			greetingStyle = style
+		}
+	}
+
+	// 根据风格生成问候语
+	var greeting string
+	switch greetingStyle {
+	case "formal":
+		greeting = fmt.Sprintf("尊敬的用户 %s，您好！", userID)
+	case "casual":
+		greeting = fmt.Sprintf("嗨 %s！", userID)
+	case "friendly":
+		greeting = fmt.Sprintf("你好呀，%s 朋友！", userID)
+	default:
+		greeting = fmt.Sprintf("Hello %s!", userID)
+	}
+
+	// 构建结果
+	result := map[string]interface{}{
+		"user_id":        userID,
+		"greeting":       greeting,
+		"greeting_style": greetingStyle,
+		"processed_at":   time.Now().Unix(),
+	}
+
+	return result, nil
+}
+
+// toolStep3CombineResults 工具三：组合前面两个工具的结果
+func toolStep3CombineResults(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	// 获取用户ID
+	userIDVal, ok := arguments["user_id"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: user_id")
+	}
+	userID, ok := userIDVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("user_id parameter must be a string")
+	}
+
+	// 获取问候语
+	greetingVal, ok := arguments["greeting"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: greeting")
+	}
+	greeting, ok := greetingVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("greeting parameter must be a string")
+	}
+
+	// 是否包含时间戳（可选）
+	includeTimestamp := true
+	if tsVal, ok := arguments["include_timestamp"]; ok {
+		if ts, ok := tsVal.(bool); ok {
+			includeTimestamp = ts
+		}
+	}
+
+	// 生成完整报告
+	report := fmt.Sprintf("===== 用户报告 =====\n")
+	report += fmt.Sprintf("用户ID: %s\n", userID)
+	report += fmt.Sprintf("问候语: %s\n", greeting)
+
+	if includeTimestamp {
+		report += fmt.Sprintf("生成时间: %s\n", time.Now().Format("2006-01-02 15:04:05"))
+	}
+
+	report += "===================\n"
+	report += "此报告综合了用户基础信息和个性化问候语"
+
+	// 构建结果
+	result := map[string]interface{}{
+		"user_id":           userID,
+		"greeting":          greeting,
+		"full_report":       report,
+		"include_timestamp": includeTimestamp,
+		"generated_at":      time.Now().Unix(),
 	}
 
 	return result, nil
