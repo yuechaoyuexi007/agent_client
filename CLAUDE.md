@@ -275,6 +275,7 @@ VERSION=1.0.0
 - **配置摘要**: 启动时打印配置摘要(隐藏敏感信息)
 
 **旧的硬编码配置方式已被完全替换，现在所有配置都通过配置系统管理。**
+```
     {
         Name:      "test-mcp",
         Transport: "http",
@@ -287,7 +288,6 @@ VERSION=1.0.0
             Seconds int64 `json:"seconds"`
         }{Seconds: 30},
     },
-}
 ```
 
 **配置项说明**：
