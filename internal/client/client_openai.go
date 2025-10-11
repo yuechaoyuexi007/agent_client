@@ -520,6 +520,7 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
                     Status:     common.MiddleIndex,
                 }
             } else {
+                fmt.Printf("非第一轮有非工具调用的内容了，直接break，不再调用工具了\n")
                 break // 如果有内容,并且不是第一轮，说明不再调用工具了，直接返回，不要模型对工具的解释，这对工具的要求就比较高了
             } 
             
