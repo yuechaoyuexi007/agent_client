@@ -63,6 +63,12 @@ type ChatCompletionChoice struct {
 	Message      openai.ChatCompletionMessage  `json:"message,omitempty"`
 	Delta        openai.ChatCompletionMessage  `json:"delta,omitempty"`
 	FinishReason string                        `json:"finish_reason,omitempty"`
+
+	// 工具执行元数据（用于调试和流式数据分离）
+	ToolExecutionID string `json:"tool_execution_id,omitempty"`
+	ToolCallID      string `json:"tool_call_id,omitempty"`
+	ToolName        string `json:"tool_name,omitempty"`
+	IsToolData      bool   `json:"is_tool_data,omitempty"`
 }
 
 // ChatCompletionUsage 使用情况统计
@@ -452,6 +458,11 @@ func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, 
 					Index:        0,
 					Delta:        delta,
 					FinishReason: finishReason,
+					// 添加工具执行元数据，用于客户端识别和分离流式数据
+					ToolExecutionID: response.ToolExecutionID,
+					ToolCallID:      response.ToolCallID,
+					ToolName:        response.ToolName,
+					IsToolData:      response.IsToolData,
 				},
 			},
 		}

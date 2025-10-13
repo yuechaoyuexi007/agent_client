@@ -548,6 +548,60 @@ type LLMResponse struct {
 4. **优雅处理**: 超时、失败、取消
 5. **向后兼容**: 不影响单工具场景
 
+#### 服务端响应格式扩展
+
+为了支持客户端识别和分离并发工具的流式数据，扩展了 OpenAI 兼容响应格式：
+
+```go
+// internal/server/openai_server.go
+type ChatCompletionChoice struct {
+    Index        int                           `json:"index"`
+    Delta        openai.ChatCompletionMessage  `json:"delta,omitempty"`
+    FinishReason string                        `json:"finish_reason,omitempty"`
+
+    // 工具执行元数据（用于调试和流式数据分离）
+    ToolExecutionID string `json:"tool_execution_id,omitempty"`
+    ToolCallID      string `json:"tool_call_id,omitempty"`
+    ToolName        string `json:"tool_name,omitempty"`
+    IsToolData      bool   `json:"is_tool_data,omitempty"`
+}
+
+// 流式响应中传递工具元数据
+chunk := ChatCompletionResponse{
+    Choices: []ChatCompletionChoice{
+        {
+            Delta:           delta,
+            ToolExecutionID: response.ToolExecutionID,
+            ToolCallID:      response.ToolCallID,
+            ToolName:        response.ToolName,
+            IsToolData:      response.IsToolData,
+        },
+    },
+}
+```
+
+**设计要点**：
+- **`omitempty` 标签保护**：所有工具元数据字段使用 `omitempty`，普通问答场景下不会出现在响应中
+- **字符串零值过滤**：空字符串字段不序列化到 JSON
+- **布尔零值过滤**：`IsToolData` 为 false 时不出现在响应中
+- **向后兼容**：不影响现有客户端，只为需要的客户端提供额外信息
+
+#### 测试工具
+
+创建了 `tests/test_tool_stream_separation.py` 用于验证并发工具流式数据不会错乱：
+
+**核心功能**：
+1. **独立文件记录**：为每个工具创建独立文件 `{工具名}_{ToolCallID}.txt`
+2. **流式数据识别**：通过 `tool_call_id`、`tool_name`、`is_tool_data` 字段识别工具输出
+3. **完整性验证**：检查每个文件内容是否连贯完整，无其他工具数据混入
+4. **详细元数据**：记录开始/结束时间、执行时长、字符数、数据块数
+5. **汇总报告**：自动生成 `summary.txt` 统计所有工具的执行情况
+
+**测试结果**：
+- ✅ 验证成功：多工具并发执行时流式数据正确分离
+- ✅ 每个工具的输出完整且连贯
+- ✅ 无数据交错或混乱现象
+- ✅ 证明并发架构设计正确
 
 ---
 

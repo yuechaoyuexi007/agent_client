@@ -128,6 +128,8 @@ agent_client/
   - 每个工具使用独立的响应通道避免数据交错
   - `LLMResponse`结构体增强了`ToolExecutionID`、`ToolCallID`、`ToolName`、`IsToolData`字段用于流识别
   - 通过`executionID`+`toolCallID`组合实现工具调用的唯一标识，支持同名工具的多次并发调用
+  - **服务端响应格式扩展**：`ChatCompletionChoice`结构体包含工具元数据字段（`tool_execution_id`、`tool_call_id`、`tool_name`、`is_tool_data`），客户端可通过这些字段识别和分离不同工具的流式数据
+  - 所有工具元数据字段使用`omitempty`标签，不会影响普通问答场景的响应格式
 - 本地工具执行过程中的内容实时流式传输给客户端（如VoiceCloud API流式响应）
 - MCP工具通过Server-Sent Events支持流式进度通知和结果返回
 - 服务端和客户端均显示自然的纯文本，支持`is_tool_show`参数控制工具调用信息显示
@@ -168,6 +170,12 @@ go test ./pkg/mcp
 
 # API功能测试
 python tests/test_openai_api.py
+
+# 并发工具执行测试
+python tests/test_concurrent_tools.py
+
+# 并发工具流式数据分离测试（验证流数据不会错乱）
+python tests/test_tool_stream_separation.py
 
 # 并发日志系统测试
 python tests/test_concurrent_logging.py
