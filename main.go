@@ -85,10 +85,11 @@ func main() {
 		"mcp_servers": len(mcpSessions),
 	})
 
-	// 创建本地工具注册表
-	localRegistry := tools.NewLocalToolRegistry(cfg.VoiceCloud)
+	// 创建本地工具注册表（根据配置启用的工具组）
+	localRegistry := tools.NewLocalToolRegistry(cfg.VoiceCloud, cfg.Tools.EnabledGroups)
 	logger.SystemInfo("本地工具注册表创建完成", map[string]interface{}{
-		"tool_count": len(localRegistry.ListTools()),
+		"tool_count":     len(localRegistry.ListTools()),
+		"enabled_groups": cfg.Tools.EnabledGroups,
 	})
 
 	// 配置系统提示词

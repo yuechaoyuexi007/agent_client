@@ -30,21 +30,23 @@ type LocalTool struct {
 
 // LocalToolRegistry 本地工具注册表
 type LocalToolRegistry struct {
-	tools map[string]*LocalTool
+	tools            map[string]*LocalTool
 	voiceCloudConfig config.VoiceCloudConfig
+	enabledGroups    []string
 }
 
 // NewLocalToolRegistry 创建本地工具注册表
-func NewLocalToolRegistry(vcConfig config.VoiceCloudConfig) *LocalToolRegistry {
+func NewLocalToolRegistry(vcConfig config.VoiceCloudConfig, enabledGroups []string) *LocalToolRegistry {
 	// 设置模块级别的VoiceCloud配置
 	voiceCloudConfig = vcConfig
 
 	registry := &LocalToolRegistry{
-		tools: make(map[string]*LocalTool),
+		tools:            make(map[string]*LocalTool),
 		voiceCloudConfig: vcConfig,
+		enabledGroups:    enabledGroups,
 	}
 
-	// 注册内置工具
+	// 注册内置工具（根据配置的分组）
 	registry.registerBuiltinTools()
 
 	return registry
@@ -80,8 +82,49 @@ func (r *LocalToolRegistry) ExecuteTool(ctx context.Context, name string, argume
 	return tool.Function(ctx, arguments, resp)
 }
 
-// registerBuiltinTools 注册内置工具
+// isGroupEnabled 检查工具组是否启用
+func (r *LocalToolRegistry) isGroupEnabled(group string) bool {
+	// 如果配置了"all"，启用所有工具
+	for _, g := range r.enabledGroups {
+		if g == "all" {
+			return true
+		}
+	}
+
+	// 检查特定分组是否启用
+	for _, g := range r.enabledGroups {
+		if g == group {
+			return true
+		}
+	}
+	return false
+}
+
+// registerBuiltinTools 注册内置工具（根据配置的分组）
 func (r *LocalToolRegistry) registerBuiltinTools() {
+	// ========== basic 分组 ==========
+	if r.isGroupEnabled("basic") {
+		r.registerBasicTools()
+	}
+
+	// ========== text 分组 ==========
+	if r.isGroupEnabled("text") {
+		r.registerTextTools()
+	}
+
+	// ========== resume 分组 ==========
+	if r.isGroupEnabled("resume") {
+		r.registerResumeTools()
+	}
+
+	// ========== test 分组 ==========
+	if r.isGroupEnabled("test") {
+		r.registerTestTools()
+	}
+}
+
+// registerBasicTools 注册基础工具
+func (r *LocalToolRegistry) registerBasicTools() {
 	// 随机数生成器工具
 	r.RegisterTool(&LocalTool{
 		Name:        "generate_random_number",
@@ -189,7 +232,10 @@ func (r *LocalToolRegistry) registerBuiltinTools() {
 		},
 		Function: multiplyNumbers,
 	})
+}
 
+// registerTextTools 注册文本处理工具
+func (r *LocalToolRegistry) registerTextTools() {
 	// 文本润色工具
 	r.RegisterTool(&LocalTool{
 		Name:        "text_polish",
@@ -261,7 +307,10 @@ func (r *LocalToolRegistry) registerBuiltinTools() {
 		},
 		Function: textExpand,
 	})
+}
 
+// registerResumeTools 注册简历处理工具
+func (r *LocalToolRegistry) registerResumeTools() {
 	// 简历综合评分工具
 	r.RegisterTool(&LocalTool{
 		Name:        "resume_score",
@@ -416,8 +465,10 @@ func (r *LocalToolRegistry) registerBuiltinTools() {
 		},
 		Function: resumeGlobalPolish,
 	})
+}
 
-	// ========== 工具依赖测试链 ==========
+// registerTestTools 注册测试工具（工具依赖测试链）
+func (r *LocalToolRegistry) registerTestTools() {
 	// 工具一：获取用户基础信息
 	r.RegisterTool(&LocalTool{
 		Name:        "tool_step1_get_user_info",

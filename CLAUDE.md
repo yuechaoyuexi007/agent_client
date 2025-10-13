@@ -76,10 +76,15 @@ agent_client/
 
 **本地工具集成**:
 - `internal/tools/local_tools.go`中的`LocalToolRegistry`管理本地工具注册表
-- 内置15个本地工具：
-  - 基础工具：随机数生成、时间戳获取、字符串处理、数学计算、乘法计算
-  - 智能文本处理工具：文本润色、文本缩写、文本续写、文本扩写
-  - 简历处理工具：简历综合评分、简历建议、简历润色、简历模拟面试、简历生成、简历全局润色
+- 内置18个本地工具，按功能分为4个工具组：
+  - **basic组**（5个）：随机数生成、时间戳获取、字符串处理、数学计算、乘法计算
+  - **text组**（4个）：文本润色、文本缩写、文本续写、文本扩写
+  - **resume组**（6个）：简历综合评分、简历建议、简历润色、简历模拟面试、简历生成、简历全局润色
+  - **test组**（3个）：工具依赖链测试工具（tool_step1_get_user_info、tool_step2_process_info、tool_step3_combine_results）
+- **工具分组配置**：通过`config.yaml`中的`tools.enabled_groups`配置启用的工具组
+  - 支持分组：`basic`、`text`、`resume`、`test`、`all`（启用所有工具）
+  - 可以组合多个分组，例如：`[basic, text, resume]`
+  - 只影响本地工具注册，MCP工具仍由其自身的`enabled`字段控制
 - 智能文本工具集成VoiceCloud API，支持实时流式输出
 - 本地工具与MCP工具统一管理，模型可自由选择调用
 
@@ -217,6 +222,14 @@ voicecloud:
   base_url: "https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt"
   api_key: "your-voicecloud-api-key"  # 或使用环境变量 VOICECLOUD_API_KEY
   timeout: 30
+
+tools:
+  enabled_groups:
+    - basic      # 基础工具：随机数、时间戳、字符串、数学计算
+    - text       # 文本处理：润色、缩写、续写、扩写
+    - resume     # 简历处理：评分、建议、润色、面试、生成、全局润色
+    - test       # 测试工具：工具依赖链测试
+    # - all      # 启用所有工具组（如果配置all，则忽略其他分组）
 
 logger:
   level: "INFO"

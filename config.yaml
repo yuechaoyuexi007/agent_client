@@ -21,6 +21,13 @@ voicecloud:
     base_url: https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt
     api_key: sk-EPFuMQ1rJpAV5GjlEI3LwQFncA5cmC3V
     timeout: 30
+tools:
+    enabled_groups:
+        # - basic
+        - text
+        # - resume
+        # - test
+        # - all  # 启用所有工具组
 logger:
     level: INFO
     dir: ./logs

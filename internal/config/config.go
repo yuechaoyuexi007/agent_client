@@ -19,6 +19,7 @@ type Config struct {
 	OpenAI     OpenAIConfig     `yaml:"openai"`
 	MCP        MCPConfig        `yaml:"mcp"`
 	VoiceCloud VoiceCloudConfig `yaml:"voicecloud"`
+	Tools      ToolsConfig      `yaml:"tools"`
 	Logger     LoggerConfig     `yaml:"logger"`
 	System     SystemConfig     `yaml:"system"`
 }
@@ -83,6 +84,11 @@ type RotationConfig struct {
 	Compress   bool `yaml:"compress"`
 }
 
+// ToolsConfig 本地工具配置
+type ToolsConfig struct {
+	EnabledGroups []string `yaml:"enabled_groups"`
+}
+
 // SystemConfig 系统配置
 type SystemConfig struct {
 	Version     string `yaml:"version"`
@@ -123,6 +129,9 @@ func DefaultConfig() *Config {
 			BaseURL: "https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt",
 			APIKey:  "your-voicecloud-api-key",
 			Timeout: 30,
+		},
+		Tools: ToolsConfig{
+			EnabledGroups: []string{"basic", "text", "resume", "test"},
 		},
 		Logger: LoggerConfig{
 			Level: "INFO",
