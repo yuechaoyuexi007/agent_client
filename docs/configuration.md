@@ -82,6 +82,15 @@ voicecloud:
   api_key: "your-voicecloud-api-key"  # API密钥 (必填)
   timeout: 30                       # 超时时间(秒)
 
+# 本地工具配置
+tools:
+  enabled_groups:                   # 启用的工具组列表
+    - basic                         # 基础工具（总是包含）
+    - text                          # 文本处理工具
+    - resume                        # 简历处理工具
+    # - test                        # 测试工具
+    # - all                         # 启用所有工具
+
 # 日志系统配置
 logger:
   level: "INFO"                     # 日志级别 (DEBUG/INFO/WARN/ERROR)
@@ -354,3 +363,139 @@ spec:
 - ✅ 实施配置变更的审查流程
 - ✅ 监控配置相关的错误和警告
 - ✅ 备份重要的配置文件
+
+## 工具组配置详解
+
+### tools.enabled_groups 配置
+
+本地工具按功能分为多个工具组，可通过配置灵活控制启用哪些工具：
+
+```yaml
+tools:
+  enabled_groups:
+    - basic      # 基础工具组（5个工具）
+    - text       # 文本处理工具组（4个工具）
+    - resume     # 简历处理工具组（6个工具）
+    - test       # 测试工具组（3个工具）
+    # - all      # 特殊标记：启用所有工具
+```
+
+### 工具组说明
+
+| 工具组 | 工具数量 | 包含工具 | 适用场景 |
+|--------|---------|---------|----------|
+| **basic** | 5个 | 随机数生成、时间戳、字符串处理、数学计算、乘法 | 基础计算和工具功能 |
+| **text** | 4个 | 文本润色、缩写、续写、扩写 | 文本内容处理和优化 |
+| **resume** | 6个 | 简历评分、建议、润色、面试、生成、全局润色 | 简历优化和求职辅助 |
+| **test** | 3个 | 工具依赖链测试工具 | 开发测试场景 |
+| **all** | 全部 | 所有工具 | 通用场景 |
+
+### 动态System Prompt机制
+
+系统会根据启用的工具组自动选择对应的AI助手类型：
+
+#### 选择策略
+
+1. **过滤basic**：basic工具在所有场景都存在，不影响助手类型选择
+2. **单一业务组**：如果过滤basic后剩余恰好1个工具组 → 使用该工具组的专用助手
+3. **多个业务组**：如果剩余0个或多于1个工具组 → 使用通用助手
+4. **文件不存在**：如果对应prompt文件不存在 → 降级到通用助手
+
+#### 助手类型映射
+
+| 配置组合 | 选择的助手 | Prompt文件 |
+|----------|-----------|-----------|
+| `basic + text` | 文本处理助手 | `prompt/text_assistant.md` |
+| `basic + resume` | 简历优化助手 | `prompt/resume_assistant.md` |
+| `basic` | 通用助手 | `prompt/general_assistant.md` |
+| `basic + text + resume` | 通用助手 | `prompt/general_assistant.md` |
+| `all` | 通用助手 | `prompt/general_assistant.md` |
+| 空配置 | 通用助手 | `prompt/general_assistant.md` |
+
+#### Prompt文件命名规则
+
+系统采用**配置驱动**的设计，添加新工具组无需修改代码：
+
+```
+prompt/{工具组名}_assistant.md
+```
+
+**示例**：
+- `text` 工具组 → `prompt/text_assistant.md`
+- `resume` 工具组 → `prompt/resume_assistant.md`
+- `code` 工具组 → `prompt/code_assistant.md`（自定义扩展）
+
+### 配置示例
+
+#### 场景1：文本处理服务
+```yaml
+tools:
+  enabled_groups:
+    - basic
+    - text
+```
+**效果**：启用基础工具和文本处理工具，使用文本处理助手prompt
+
+#### 场景2：简历优化服务
+```yaml
+tools:
+  enabled_groups:
+    - basic
+    - resume
+```
+**效果**：启用基础工具和简历工具，使用简历优化助手prompt
+
+#### 场景3：通用AI助手
+```yaml
+tools:
+  enabled_groups:
+    - basic
+    - text
+    - resume
+    - test
+```
+**效果**：启用所有工具，使用通用助手prompt
+
+#### 场景4：最小化配置
+```yaml
+tools:
+  enabled_groups:
+    - basic
+```
+**效果**：只启用基础工具，使用通用助手prompt
+
+### 扩展新工具组
+
+添加新的工具组只需三步：
+
+1. **在代码中注册工具**（`internal/tools/local_tools.go`）：
+```go
+if r.isGroupEnabled("newgroup") {
+    r.registerNewGroupTools()
+}
+```
+
+2. **创建对应的Prompt文件**（`prompt/newgroup_assistant.md`）：
+```markdown
+You are a NewGroup Assistant...
+```
+
+3. **在配置中启用**：
+```yaml
+tools:
+  enabled_groups:
+    - basic
+    - newgroup
+```
+
+**无需修改prompt选择逻辑代码！**
+
+### 注意事项
+
+1. **basic工具组**：建议始终保留，提供基础功能支持
+2. **MCP工具独立**：本配置只影响本地工具，MCP工具由其自身的`enabled`字段控制
+3. **prompt文件必须存在**：如果对应的prompt文件不存在，会自动降级到通用助手
+4. **启动日志确认**：启动时会记录选择的prompt类型：
+   ```
+   系统提示词加载完成 {"prompt_file": "text_assistant.md", "prompt_type": "文本处理助手"}
+   ```

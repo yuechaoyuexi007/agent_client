@@ -23,8 +23,9 @@ voicecloud:
     timeout: 30
 tools:
     enabled_groups:
-        # - basic
-        - text
+        - basic
+        # - text
+        - test_config
         # - resume
         # - test
         # - all  # 启用所有工具组
