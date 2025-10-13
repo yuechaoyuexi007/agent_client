@@ -24,9 +24,9 @@ voicecloud:
 tools:
     enabled_groups:
         - basic
-        # - text
-        - test_config
-        # - resume
+        # - email
+        - writing
+        - resume
         # - test
         # - all  # 启用所有工具组
 logger:

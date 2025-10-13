@@ -76,14 +76,15 @@ agent_client/
 
 **本地工具集成**:
 - `internal/tools/local_tools.go`中的`LocalToolRegistry`管理本地工具注册表
-- 内置18个本地工具，按功能分为4个工具组：
-  - **basic组**（5个）：随机数生成、时间戳获取、字符串处理、数学计算、乘法计算
-  - **text组**（4个）：文本润色、文本缩写、文本续写、文本扩写
-  - **resume组**（6个）：简历综合评分、简历建议、简历润色、简历模拟面试、简历生成、简历全局润色
+- 内置多个本地工具，按功能分为5个工具组：
+  - **basic组**（6个）：获取当前日期、文本润色、文本缩写、文本续写、文本扩写、中英文翻译
+  - **resume组**（7个）：简历综合评分、简历建议、简历优化、简历模拟面试、简历生成、简历全局润色
+  - **email组**（2个）：邮件生成、邮件修改优化
+  - **writing组**（1个）：文章写作
   - **test组**（3个）：工具依赖链测试工具（tool_step1_get_user_info、tool_step2_process_info、tool_step3_combine_results）
 - **工具分组配置**：通过`config.yaml`中的`tools.enabled_groups`配置启用的工具组
-  - 支持分组：`basic`、`text`、`resume`、`test`、`all`（启用所有工具）
-  - 可以组合多个分组，例如：`[basic, text, resume]`
+  - 支持分组：`basic`、`resume`、`email`、`writing`、`test`、`all`（启用所有工具）
+  - 可以组合多个分组，例如：`[basic, resume, email]`
   - 只影响本地工具注册，MCP工具仍由其自身的`enabled`字段控制
 - **动态System Prompt**：根据工具组配置自动选择对应的助手类型（配置驱动，可扩展）
   - **选择策略**：
@@ -93,11 +94,12 @@ agent_client/
     4. 如果对应文件不存在 → 降级到通用prompt
   - **文件命名规则**：`prompt/{group_name}_assistant.md`
   - **现有助手类型**：
-    - `basic + text` → 文本处理助手 (`text_assistant.md`)
     - `basic + resume` → 简历优化助手 (`resume_assistant.md`)
-    - `basic` 或 `basic + text + resume` → 通用助手 (`general_assistant.md`)
+    - `basic + email` → 邮件助手 (`email_assistant.md`)
+    - `basic + writing` → 写作助手 (`writing_assistant.md`)
+    - `basic` 或多个分组组合 → 通用助手 (`general_assistant.md`)
   - **扩展新助手**：只需创建 `prompt/{新分组名}_assistant.md` 文件，无需修改代码
-- 智能文本工具集成VoiceCloud API，支持实时流式输出
+- 智能工具集成VoiceCloud API，支持实时流式输出
 - 本地工具与MCP工具统一管理，模型可自由选择调用
 
 **工具调用工作流程**:
@@ -237,9 +239,10 @@ voicecloud:
 
 tools:
   enabled_groups:
-    - basic      # 基础工具：随机数、时间戳、字符串、数学计算
-    - text       # 文本处理：润色、缩写、续写、扩写
-    - resume     # 简历处理：评分、建议、润色、面试、生成、全局润色
+    - basic      # 基础工具：日期获取、文本润色、文本缩写、文本续写、文本扩写、翻译
+    - resume     # 简历处理：评分、建议、优化、面试、生成、全局润色
+    - email      # 邮件处理：邮件生成、邮件优化
+    - writing    # 通用写作：文章写作
     - test       # 测试工具：工具依赖链测试
     # - all      # 启用所有工具组（如果配置all，则忽略其他分组）
 
@@ -334,12 +337,17 @@ VERSION=1.0.0
 
 ### 工具集成特性
 - 同时支持MCP外部工具和本地内置工具
-- 15个内置工具，包括10个智能处理工具（4个文本处理+6个简历处理，集成VoiceCloud API）
+- 19个内置工具，按功能分为5个分组：
+  - **basic组**（6个）：日期获取、文本润色、文本缩写、文本续写、文本扩写、中英文翻译
+  - **resume组**（7个）：简历评分、简历建议、简历优化、简历面试、简历生成、简历全局润色
+  - **email组**（2个）：邮件生成、邮件优化
+  - **writing组**（1个）：文章写作
+  - **test组**（3个）：工具依赖链测试
+- 所有智能工具集成VoiceCloud API，支持实时流式输出
 - **并发工具执行**：多个工具可以同时执行而不会产生数据交错或死锁问题
   - 每个工具分配独立的响应通道（`chan *common.LLMResponse`）
   - 通过`SafeGo`实现真正的goroutine并行执行，而非串行等待
   - 通过`ToolExecutionID`、`ToolName`、`IsToolData`字段进行流识别和合并
-  - **当前限制**：简单本地工具（如数学计算）不产生流式数据，客户端看不到中间结果
 - 工具执行过程中支持实时流式输出，提供自然的用户体验
 - 通过common包实现跨包类型共享，支持完整的流式工具调用链路
 

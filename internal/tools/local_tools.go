@@ -7,9 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math/rand"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -107,14 +105,19 @@ func (r *LocalToolRegistry) registerBuiltinTools() {
 		r.registerBasicTools()
 	}
 
-	// ========== text 分组 ==========
-	if r.isGroupEnabled("text") {
-		r.registerTextTools()
-	}
-
 	// ========== resume 分组 ==========
 	if r.isGroupEnabled("resume") {
 		r.registerResumeTools()
+	}
+
+	// ========== email 分组 ==========
+	if r.isGroupEnabled("email") {
+		r.registerEmailTools()
+	}
+
+	// ========== writing 分组 ==========
+	if r.isGroupEnabled("writing") {
+		r.registerWritingTools()
 	}
 
 	// ========== test 分组 ==========
@@ -125,117 +128,28 @@ func (r *LocalToolRegistry) registerBuiltinTools() {
 
 // registerBasicTools 注册基础工具
 func (r *LocalToolRegistry) registerBasicTools() {
-	// 随机数生成器工具
+	// 获取当前日期工具
 	r.RegisterTool(&LocalTool{
-		Name:        "generate_random_number",
-		Description: "生成指定范围内的随机数",
-		Parameters: map[string]interface{}{
-			"type": "object",
-			"properties": map[string]interface{}{
-				"min": map[string]interface{}{
-					"type":        "integer",
-					"description": "最小值",
-				},
-				"max": map[string]interface{}{
-					"type":        "integer",
-					"description": "最大值",
-				},
-			},
-			"required": []string{"min", "max"},
-		},
-		Function: generateRandomNumber,
-	})
-
-	// 时间戳工具
-	r.RegisterTool(&LocalTool{
-		Name:        "get_current_timestamp",
-		Description: "获取当前时间戳",
+		Name:        "get_current_date",
+		Description: "获取当前日期，支持多种格式",
 		Parameters: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"format": map[string]interface{}{
 					"type":        "string",
-					"description": "时间格式: unix(秒), unix_milli(毫秒), rfc3339(RFC3339格式)",
-					"enum":        []string{"unix", "unix_milli", "rfc3339"},
-					"default":     "rfc3339",
+					"description": "日期格式: date(2006-01-02), datetime(2006-01-02 15:04:05), iso8601(ISO8601格式), custom(自定义格式)",
+					"enum":        []string{"date", "datetime", "iso8601", "custom"},
+					"default":     "date",
 				},
-			},
-		},
-		Function: getCurrentTimestamp,
-	})
-
-	// 字符串处理工具
-	r.RegisterTool(&LocalTool{
-		Name:        "string_utils",
-		Description: "字符串处理工具，支持转换大小写、计算长度等操作",
-		Parameters: map[string]interface{}{
-			"type": "object",
-			"properties": map[string]interface{}{
-				"text": map[string]interface{}{
+				"custom_format": map[string]interface{}{
 					"type":        "string",
-					"description": "要处理的文本",
-				},
-				"operation": map[string]interface{}{
-					"type":        "string",
-					"description": "操作类型",
-					"enum":        []string{"uppercase", "lowercase", "length", "reverse"},
+					"description": "自定义日期格式，仅当format为custom时有效，使用Go时间格式",
 				},
 			},
-			"required": []string{"text", "operation"},
 		},
-		Function: stringUtils,
+		Function: getCurrentDate,
 	})
 
-	// 数学计算工具
-	r.RegisterTool(&LocalTool{
-		Name:        "math_calculator",
-		Description: "简单数学计算器，支持加减乘除运算，但是仅支持两个数的运算",
-		Parameters: map[string]interface{}{
-			"type": "object",
-			"properties": map[string]interface{}{
-				"a": map[string]interface{}{
-					"type":        "number",
-					"description": "第一个数",
-				},
-				"b": map[string]interface{}{
-					"type":        "number",
-					"description": "第二个数",
-				},
-				"operation": map[string]interface{}{
-					"type":        "string",
-					"description": "运算符",
-					"enum":        []string{"add", "subtract", "multiply", "divide"},
-				},
-			},
-			"required": []string{"a", "b", "operation"},
-		},
-		Function: mathCalculator,
-	})
-
-	// 专门的乘法工具
-	r.RegisterTool(&LocalTool{
-		Name:        "multiply_numbers",
-		Description: "专门用于乘法计算的工具，可以计算两个或多个数的乘积",
-		Parameters: map[string]interface{}{
-			"type": "object",
-			"properties": map[string]interface{}{
-				"numbers": map[string]interface{}{
-					"type":        "array",
-					"description": "要相乘的数字数组",
-					"items": map[string]interface{}{
-						"type": "number",
-					},
-					"minItems": 2,
-				},
-			},
-			"required": []string{"numbers"},
-		},
-		Function: multiplyNumbers,
-	})
-}
-
-// registerTextTools 注册文本处理工具
-func (r *LocalToolRegistry) registerTextTools() {
 	// 文本润色工具
 	r.RegisterTool(&LocalTool{
 		Name:        "text_polish",
@@ -307,6 +221,27 @@ func (r *LocalToolRegistry) registerTextTools() {
 		},
 		Function: textExpand,
 	})
+
+	// 翻译工具
+	r.RegisterTool(&LocalTool{
+		Name:        "text_translate",
+		Description: "中英文翻译工具，根据用户要求进行中译英或英译中",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"text": map[string]interface{}{
+					"type":        "string",
+					"description": "需要翻译的文本内容",
+				},
+				"requirement": map[string]interface{}{
+					"type":        "string",
+					"description": "用户的翻译要求，如目标语言、翻译风格等",
+				},
+			},
+			"required": []string{"text", "requirement"},
+		},
+		Function: textTranslate,
+	})
 }
 
 // registerResumeTools 注册简历处理工具
@@ -362,10 +297,10 @@ func (r *LocalToolRegistry) registerResumeTools() {
 		Function: resumeAdvice,
 	})
 
-	// 简历润色工具
+	// 简历优化工具，根据修改建议进行优化
 	r.RegisterTool(&LocalTool{
-		Name:        "resume_polish",
-		Description: "简历润色工具，根据简历、JD、用户关注内容和优化建议进行润色修改",
+		Name:        "resume_optimize",
+		Description: "简历优化工具，根据简历、JD、用户关注内容和resume_advice工具给出的优化建议进行优化修改",
 		Parameters: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -445,7 +380,7 @@ func (r *LocalToolRegistry) registerResumeTools() {
 		Function: resumeGenerate,
 	})
 
-	// 简历全局润色工具
+	// 简历全局润色工具  这个工具待定还是否保留
 	r.RegisterTool(&LocalTool{
 		Name:        "resume_global_polish",
 		Description: "简历全局润色工具，对整份简历进行全面优化",
@@ -464,6 +399,72 @@ func (r *LocalToolRegistry) registerResumeTools() {
 			"required": []string{"resume", "JD"},
 		},
 		Function: resumeGlobalPolish,
+	})
+}
+
+// registerEmailTools 注册邮件处理工具
+func (r *LocalToolRegistry) registerEmailTools() {
+	// 邮件生成工具
+	r.RegisterTool(&LocalTool{
+		Name:        "email_generate",
+		Description: "邮件生成工具，根据用户输入生成邮件内容",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"query": map[string]interface{}{
+					"type":        "string",
+					"description": "用户输入的邮件生成需求，包括邮件主题、收件人、目的等信息",
+				},
+			},
+			"required": []string{"query"},
+		},
+		Function: emailGenerate,
+	})
+
+	// 邮件修改优化工具
+	r.RegisterTool(&LocalTool{
+		Name:        "email_optimize",
+		Description: "邮件修改优化工具，根据邮件完整内容、选中内容和用户的优化要求进行修改优化",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"email": map[string]interface{}{
+					"type":        "string",
+					"description": "邮件完整内容",
+				},
+				"selected": map[string]interface{}{
+					"type":        "string",
+					"description": "邮件选中的内容，如果没有选中则传入空字符串",
+					"default":     "",
+				},
+				"requirement": map[string]interface{}{
+					"type":        "string",
+					"description": "用户输入的优化修改要求",
+				},
+			},
+			"required": []string{"email", "requirement"},
+		},
+		Function: emailOptimize,
+	})
+}
+
+// registerWritingTools 注册通用写作工具
+func (r *LocalToolRegistry) registerWritingTools() {
+	// 文章写作工具
+	r.RegisterTool(&LocalTool{
+		Name:        "article_write",
+		Description: "文章写作工具，根据用户输入生成一篇完整的文章",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"query": map[string]interface{}{
+					"type":        "string",
+					"description": "用户输入的文章写作需求，包括主题、要点、风格、字数等要求",
+				},
+			},
+			"required": []string{"query"},
+		},
+		Function: articleWrite,
 	})
 }
 
@@ -542,49 +543,9 @@ func (r *LocalToolRegistry) registerTestTools() {
 
 // 工具实现函数
 
-// generateRandomNumber 生成随机数
-func generateRandomNumber(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
-	minVal, ok := arguments["min"]
-	if !ok {
-		return nil, fmt.Errorf("missing required parameter: min")
-	}
-
-	maxVal, ok := arguments["max"]
-	if !ok {
-		return nil, fmt.Errorf("missing required parameter: max")
-	}
-
-	// 转换为整数
-	min, err := convertToInt(minVal)
-	if err != nil {
-		return nil, fmt.Errorf("invalid min value: %v", err)
-	}
-
-	max, err := convertToInt(maxVal)
-	if err != nil {
-		return nil, fmt.Errorf("invalid max value: %v", err)
-	}
-
-	if min > max {
-		return nil, fmt.Errorf("min value cannot be greater than max value")
-	}
-
-	// 创建随机数生成器
-	r := rand.New(rand.NewSource(time.Now().UnixNano()))
-
-	// 生成随机数
-	result := r.Intn(max-min+1) + min
-
-	return map[string]interface{}{
-		"random_number": result,
-		"range":         fmt.Sprintf("[%d, %d]", min, max),
-		"generated_at":  time.Now().Format(time.RFC3339),
-	}, nil
-}
-
-// getCurrentTimestamp 获取当前时间戳
-func getCurrentTimestamp(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
-	format := "rfc3339" // 默认格式
+// getCurrentDate 获取当前日期
+func getCurrentDate(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	format := "date" // 默认格式
 	if f, ok := arguments["format"]; ok {
 		if s, ok := f.(string); ok {
 			format = s
@@ -594,219 +555,38 @@ func getCurrentTimestamp(ctx context.Context, arguments map[string]interface{}, 
 	now := time.Now()
 
 	switch format {
-	case "unix":
+	case "date":
 		return map[string]interface{}{
-			"timestamp": now.Unix(),
-			"format":    "unix_seconds",
+			"date":   now.Format("2006-01-02"),
+			"format": "date",
 		}, nil
-	case "unix_milli":
+	case "datetime":
 		return map[string]interface{}{
-			"timestamp": now.UnixMilli(),
-			"format":    "unix_milliseconds",
+			"date":   now.Format("2006-01-02 15:04:05"),
+			"format": "datetime",
 		}, nil
-	case "rfc3339":
+	case "iso8601":
 		return map[string]interface{}{
-			"timestamp": now.Format(time.RFC3339),
-			"format":    "rfc3339",
+			"date":   now.Format(time.RFC3339),
+			"format": "iso8601",
 		}, nil
-	default:
-		return nil, fmt.Errorf("unsupported time format: %s", format)
-	}
-}
-
-// stringUtils 字符串处理工具
-func stringUtils(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
-	textVal, ok := arguments["text"]
-	if !ok {
-		return nil, fmt.Errorf("missing required parameter: text")
-	}
-
-	operationVal, ok := arguments["operation"]
-	if !ok {
-		return nil, fmt.Errorf("missing required parameter: operation")
-	}
-
-	text, ok := textVal.(string)
-	if !ok {
-		return nil, fmt.Errorf("text parameter must be a string")
-	}
-
-	operation, ok := operationVal.(string)
-	if !ok {
-		return nil, fmt.Errorf("operation parameter must be a string")
-	}
-
-	var result interface{}
-
-	switch operation {
-	case "uppercase":
-		result = fmt.Sprintf("%s", text)
-		text = fmt.Sprintf("%s", text)
-		// 简单的大写转换
-		bytes := []byte(text)
-		for i, b := range bytes {
-			if b >= 'a' && b <= 'z' {
-				bytes[i] = b - 32
+	case "custom":
+		customFormat := "2006-01-02" // 默认自定义格式
+		if cf, ok := arguments["custom_format"]; ok {
+			if cfs, ok := cf.(string); ok && cfs != "" {
+				customFormat = cfs
 			}
 		}
-		result = string(bytes)
-	case "lowercase":
-		// 简单的小写转换
-		bytes := []byte(text)
-		for i, b := range bytes {
-			if b >= 'A' && b <= 'Z' {
-				bytes[i] = b + 32
-			}
-		}
-		result = string(bytes)
-	case "length":
-		result = len(text)
-	case "reverse":
-		runes := []rune(text)
-		for i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {
-			runes[i], runes[j] = runes[j], runes[i]
-		}
-		result = string(runes)
+		return map[string]interface{}{
+			"date":          now.Format(customFormat),
+			"format":        "custom",
+			"custom_format": customFormat,
+		}, nil
 	default:
-		return nil, fmt.Errorf("unsupported operation: %s", operation)
-	}
-
-	return map[string]interface{}{
-		"original":  text,
-		"operation": operation,
-		"result":    result,
-	}, nil
-}
-
-// mathCalculator 数学计算器
-func mathCalculator(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
-	aVal, ok := arguments["a"]
-	if !ok {
-		return nil, fmt.Errorf("missing required parameter: a")
-	}
-
-	bVal, ok := arguments["b"]
-	if !ok {
-		return nil, fmt.Errorf("missing required parameter: b")
-	}
-
-	operationVal, ok := arguments["operation"]
-	if !ok {
-		return nil, fmt.Errorf("missing required parameter: operation")
-	}
-
-	a, err := convertToFloat(aVal)
-	if err != nil {
-		return nil, fmt.Errorf("invalid parameter a: %v", err)
-	}
-
-	b, err := convertToFloat(bVal)
-	if err != nil {
-		return nil, fmt.Errorf("invalid parameter b: %v", err)
-	}
-
-	operation, ok := operationVal.(string)
-	if !ok {
-		return nil, fmt.Errorf("operation parameter must be a string")
-	}
-
-	var result float64
-
-	switch operation {
-	case "add":
-		result = a + b
-	case "subtract":
-		result = a - b
-	case "multiply":
-		result = a * b
-	case "divide":
-		if b == 0 {
-			return nil, fmt.Errorf("division by zero")
-		}
-		result = a / b
-	default:
-		return nil, fmt.Errorf("unsupported operation: %s", operation)
-	}
-
-	return map[string]interface{}{
-		"a":         a,
-		"b":         b,
-		"operation": operation,
-		"result":    result,
-	}, nil
-}
-
-// 辅助函数
-
-// convertToInt 转换为整数
-func convertToInt(val interface{}) (int, error) {
-	switch v := val.(type) {
-	case int:
-		return v, nil
-	case int64:
-		return int(v), nil
-	case float64:
-		return int(v), nil
-	case string:
-		return strconv.Atoi(v)
-	default:
-		return 0, fmt.Errorf("cannot convert %T to int", val)
+		return nil, fmt.Errorf("unsupported date format: %s", format)
 	}
 }
 
-// convertToFloat 转换为浮点数
-func convertToFloat(val interface{}) (float64, error) {
-	switch v := val.(type) {
-	case int:
-		return float64(v), nil
-	case int64:
-		return float64(v), nil
-	case float64:
-		return v, nil
-	case string:
-		return strconv.ParseFloat(v, 64)
-	default:
-		return 0, fmt.Errorf("cannot convert %T to float64", val)
-	}
-}
-
-// multiplyNumbers 乘法计算工具
-func multiplyNumbers(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
-	numbersVal, ok := arguments["numbers"]
-	if !ok {
-		return nil, fmt.Errorf("missing required parameter: numbers")
-	}
-
-	// 转换为数组
-	numbersArray, ok := numbersVal.([]interface{})
-	if !ok {
-		return nil, fmt.Errorf("numbers parameter must be an array")
-	}
-
-	if len(numbersArray) < 2 {
-		return nil, fmt.Errorf("at least 2 numbers are required for multiplication")
-	}
-
-	// 转换所有数字并计算乘积
-	result := 1.0
-	var convertedNumbers []float64
-
-	for i, numVal := range numbersArray {
-		num, err := convertToFloat(numVal)
-		if err != nil {
-			return nil, fmt.Errorf("invalid number at index %d: %v", i, err)
-		}
-		convertedNumbers = append(convertedNumbers, num)
-		result *= num
-	}
-
-	return map[string]interface{}{
-		"numbers": convertedNumbers,
-		"result":  result,
-		"count":   len(convertedNumbers),
-		"operation": "multiply",
-	}, nil
-}
 
 // VoiceCloud API配置
 var voiceCloudConfig config.VoiceCloudConfig
@@ -1085,6 +865,50 @@ func textExpand(ctx context.Context, arguments map[string]interface{}, resp chan
 	result, err := callVoiceCloudAPI(ctx, "1958072362006257665", promptParam, resp)
 	if err != nil {
 		return nil, fmt.Errorf("text expand API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// textTranslate 翻译工具
+func textTranslate(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	textVal, ok := arguments["text"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: text")
+	}
+
+	requirementVal, ok := arguments["requirement"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: requirement")
+	}
+
+	text, ok := textVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("text parameter must be a string")
+	}
+
+	requirement, ok := requirementVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("requirement parameter must be a string")
+	}
+
+	if text == "" {
+		return nil, fmt.Errorf("text cannot be empty")
+	}
+
+	if requirement == "" {
+		return nil, fmt.Errorf("requirement cannot be empty")
+	}
+
+	// 调用翻译API（流式）- 暂时使用文本润色的prompt_id作为示例
+	promptParam := map[string]interface{}{
+		"input":       text,
+		"requirement": requirement,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1958069775634833409", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("text translate API call failed: %v", err)
 	}
 
 	return result, nil
@@ -1387,6 +1211,118 @@ func resumeGlobalPolish(ctx context.Context, arguments map[string]interface{}, r
 	return result, nil
 }
 
+// ========== 邮件处理工具实现 ==========
+
+// emailGenerate 邮件生成工具
+func emailGenerate(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	queryVal, ok := arguments["query"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: query")
+	}
+
+	query, ok := queryVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("query parameter must be a string")
+	}
+
+	if query == "" {
+		return nil, fmt.Errorf("query cannot be empty")
+	}
+
+	// 调用邮件生成API（流式）- 暂时使用简历生成的prompt_id作为示例
+	promptParam := map[string]interface{}{
+		"query": query,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1960161889898242050", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("email generate API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// emailOptimize 邮件修改优化工具
+func emailOptimize(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	emailVal, ok := arguments["email"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: email")
+	}
+
+	requirementVal, ok := arguments["requirement"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: requirement")
+	}
+
+	email, ok := emailVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("email parameter must be a string")
+	}
+
+	requirement, ok := requirementVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("requirement parameter must be a string")
+	}
+
+	// 可选参数 selected，默认为空字符串
+	selected := ""
+	if selectedVal, ok := arguments["selected"]; ok {
+		if s, ok := selectedVal.(string); ok {
+			selected = s
+		}
+	}
+
+	if email == "" || requirement == "" {
+		return nil, fmt.Errorf("email and requirement cannot be empty")
+	}
+
+	// 调用邮件优化API（流式）- 暂时使用简历润色的prompt_id作为示例
+	promptParam := map[string]interface{}{
+		"resume":     email,      // 复用字段名
+		"underline":  selected,   // 复用字段名
+		"suggestion": requirement, // 复用字段名
+		"JD":         "",         // 空字符串
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1958702301919354881", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("email optimize API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// ========== 通用写作工具实现 ==========
+
+// articleWrite 文章写作工具
+func articleWrite(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	queryVal, ok := arguments["query"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: query")
+	}
+
+	query, ok := queryVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("query parameter must be a string")
+	}
+
+	if query == "" {
+		return nil, fmt.Errorf("query cannot be empty")
+	}
+
+	// 调用文章写作API（流式）- 暂时使用简历生成的prompt_id作为示例
+	promptParam := map[string]interface{}{
+		"query": query,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1960161889898242050", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("article write API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
 // ========== 工具依赖测试链实现 ==========
 
 // toolStep1GetUserInfo 工具一：获取用户基础信息
@@ -1499,7 +1435,7 @@ func toolStep3CombineResults(ctx context.Context, arguments map[string]interface
 	}
 
 	// 生成完整报告
-	report := fmt.Sprintf("===== 用户报告 =====\n")
+	report := "===== 用户报告 =====\n"
 	report += fmt.Sprintf("用户ID: %s\n", userID)
 	report += fmt.Sprintf("问候语: %s\n", greeting)
 

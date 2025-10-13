@@ -85,9 +85,10 @@ voicecloud:
 # 本地工具配置
 tools:
   enabled_groups:                   # 启用的工具组列表
-    - basic                         # 基础工具（总是包含）
-    - text                          # 文本处理工具
+    - basic                         # 基础工具：日期、文本处理、翻译
     - resume                        # 简历处理工具
+    - email                         # 邮件处理工具
+    - writing                       # 通用写作工具
     # - test                        # 测试工具
     # - all                         # 启用所有工具
 
@@ -373,9 +374,10 @@ spec:
 ```yaml
 tools:
   enabled_groups:
-    - basic      # 基础工具组（5个工具）
-    - text       # 文本处理工具组（4个工具）
-    - resume     # 简历处理工具组（6个工具）
+    - basic      # 基础工具组（6个工具）
+    - resume     # 简历处理工具组（7个工具）
+    - email      # 邮件处理工具组（2个工具）
+    - writing    # 通用写作工具组（1个工具）
     - test       # 测试工具组（3个工具）
     # - all      # 特殊标记：启用所有工具
 ```
@@ -384,9 +386,10 @@ tools:
 
 | 工具组 | 工具数量 | 包含工具 | 适用场景 |
 |--------|---------|---------|----------|
-| **basic** | 5个 | 随机数生成、时间戳、字符串处理、数学计算、乘法 | 基础计算和工具功能 |
-| **text** | 4个 | 文本润色、缩写、续写、扩写 | 文本内容处理和优化 |
-| **resume** | 6个 | 简历评分、建议、润色、面试、生成、全局润色 | 简历优化和求职辅助 |
+| **basic** | 6个 | 日期获取、文本润色、文本缩写、文本续写、文本扩写、中英文翻译 | 基础功能和文本处理 |
+| **resume** | 7个 | 简历评分、建议、优化、面试、生成、全局润色 | 简历优化和求职辅助 |
+| **email** | 2个 | 邮件生成、邮件优化 | 邮件写作和优化 |
+| **writing** | 1个 | 文章写作 | 通用文章创作 |
 | **test** | 3个 | 工具依赖链测试工具 | 开发测试场景 |
 | **all** | 全部 | 所有工具 | 通用场景 |
 
@@ -405,10 +408,11 @@ tools:
 
 | 配置组合 | 选择的助手 | Prompt文件 |
 |----------|-----------|-----------|
-| `basic + text` | 文本处理助手 | `prompt/text_assistant.md` |
 | `basic + resume` | 简历优化助手 | `prompt/resume_assistant.md` |
+| `basic + email` | 邮件助手 | `prompt/email_assistant.md` |
+| `basic + writing` | 写作助手 | `prompt/writing_assistant.md` |
 | `basic` | 通用助手 | `prompt/general_assistant.md` |
-| `basic + text + resume` | 通用助手 | `prompt/general_assistant.md` |
+| `basic + resume + email` | 通用助手 | `prompt/general_assistant.md` |
 | `all` | 通用助手 | `prompt/general_assistant.md` |
 | 空配置 | 通用助手 | `prompt/general_assistant.md` |
 
@@ -421,22 +425,14 @@ prompt/{工具组名}_assistant.md
 ```
 
 **示例**：
-- `text` 工具组 → `prompt/text_assistant.md`
 - `resume` 工具组 → `prompt/resume_assistant.md`
+- `email` 工具组 → `prompt/email_assistant.md`
+- `writing` 工具组 → `prompt/writing_assistant.md`
 - `code` 工具组 → `prompt/code_assistant.md`（自定义扩展）
 
 ### 配置示例
 
-#### 场景1：文本处理服务
-```yaml
-tools:
-  enabled_groups:
-    - basic
-    - text
-```
-**效果**：启用基础工具和文本处理工具，使用文本处理助手prompt
-
-#### 场景2：简历优化服务
+#### 场景1：简历优化服务
 ```yaml
 tools:
   enabled_groups:
@@ -445,18 +441,36 @@ tools:
 ```
 **效果**：启用基础工具和简历工具，使用简历优化助手prompt
 
-#### 场景3：通用AI助手
+#### 场景2：邮件助手服务
 ```yaml
 tools:
   enabled_groups:
     - basic
-    - text
-    - resume
-    - test
+    - email
 ```
-**效果**：启用所有工具，使用通用助手prompt
+**效果**：启用基础工具和邮件工具，使用邮件助手prompt
 
-#### 场景4：最小化配置
+#### 场景3：写作助手服务
+```yaml
+tools:
+  enabled_groups:
+    - basic
+    - writing
+```
+**效果**：启用基础工具和写作工具，使用写作助手prompt
+
+#### 场景4：通用AI助手
+```yaml
+tools:
+  enabled_groups:
+    - basic
+    - resume
+    - email
+    - writing
+```
+**效果**：启用所有业务工具，使用通用助手prompt
+
+#### 场景5：最小化配置
 ```yaml
 tools:
   enabled_groups:

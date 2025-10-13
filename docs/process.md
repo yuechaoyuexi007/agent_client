@@ -177,10 +177,11 @@ voicecloud:
 
 tools:
   enabled_groups:
-    - basic      # 基础工具（5个）
-    - text       # 文本处理（4个）
-    - resume     # 简历处理（6个）
-    # - test     # 测试工具（3个）
+    - basic      # 基础工具：日期获取、文本润色、文本缩写、文本续写、文本扩写、翻译
+    - resume     # 简历处理：评分、建议、优化、面试、生成、全局润色
+    - email      # 邮件处理：邮件生成、邮件优化
+    - writing    # 通用写作：文章写作
+    # - test     # 测试工具：工具依赖链测试
     # - all      # 启用所有工具
 
 logger:
@@ -215,12 +216,13 @@ localRegistry := tools.NewLocalToolRegistry(cfg.VoiceCloud, cfg.Tools.EnabledGro
 
 #### 工具分组配置
 
-**功能说明**: 本地工具按功能分为4个工具组，通过配置灵活控制启用哪些工具
+**功能说明**: 本地工具按功能分为5个工具组，通过配置灵活控制启用哪些工具
 
 **工具组列表**:
-- `basic` (5个): 随机数、时间戳、字符串处理、数学计算、乘法
-- `text` (4个): 文本润色、缩写、续写、扩写
-- `resume` (6个): 简历评分、建议、润色、面试、生成、全局润色
+- `basic` (6个): 获取当前日期、文本润色、文本缩写、文本续写、文本扩写、中英文翻译
+- `resume` (7个): 简历综合评分、简历建议、简历优化、简历模拟面试、简历生成、简历全局润色
+- `email` (2个): 邮件生成、邮件修改优化
+- `writing` (1个): 文章写作
 - `test` (3个): 工具依赖链测试工具
 - `all`: 特殊标记，启用所有工具
 
@@ -242,8 +244,9 @@ localRegistry := tools.NewLocalToolRegistry(cfg.VoiceCloud, cfg.Tools.EnabledGro
 4. 如果对应文件不存在 → 降级到通用prompt
 
 **助手类型映射**:
-- `basic + text` → 文本处理助手 (`prompt/text_assistant.md`)
 - `basic + resume` → 简历优化助手 (`prompt/resume_assistant.md`)
+- `basic + email` → 邮件助手 (`prompt/email_assistant.md`)
+- `basic + writing` → 写作助手 (`prompt/writing_assistant.md`)
 - `basic` 或多组合 → 通用助手 (`prompt/general_assistant.md`)
 
 **文件命名规则**: `prompt/{工具组名}_assistant.md`
@@ -419,28 +422,30 @@ func executeToolCall(...) {
 ### 1. 本地工具集成
 
 
-#### 18个内置工具
+#### 19个内置工具
 
-**基础工具 (5个)**:
-- `generate_random_number` - 生成随机数
-- `get_current_timestamp` - 获取时间戳
-- `string_utils` - 字符串处理
-- `math_calculator` - 数学计算
-- `multiply_numbers` - 乘法运算
+**基础工具 (6个)**:
+- `get_current_date` - 获取当前日期（支持多种格式）
+- `text_polish` - 文本润色（VoiceCloud API）
+- `text_summarize` - 文本缩写（VoiceCloud API）
+- `text_continue` - 文本续写（VoiceCloud API）
+- `text_expand` - 文本扩写（VoiceCloud API）
+- `text_translate` - 中英文翻译（VoiceCloud API）
 
-**智能文本 (4个 - VoiceCloud API)**:
-- `text_polish` - 文本润色
-- `text_summarize` - 文本缩写
-- `text_continue` - 文本续写
-- `text_expand` - 文本扩写
+**简历处理 (7个 - VoiceCloud API)**:
+- `resume_score` - 简历综合评分
+- `resume_advice` - 简历建议
+- `resume_optimize` - 简历优化
+- `resume_interview` - 简历模拟面试
+- `resume_generate` - 简历生成
+- `resume_global_polish` - 简历全局润色
 
-**简历处理 (6个 - VoiceCloud API)**:
-- `resumeScore` - 简历评分
-- `resumeAdvice` - 简历建议
-- `resumePolish` - 简历润色
-- `resumeInterview` - 模拟面试
-- `resumeGenerate` - 简历生成
-- `resumeGlobalPolish` - 全局润色
+**邮件处理 (2个 - VoiceCloud API)**:
+- `email_generate` - 邮件生成
+- `email_optimize` - 邮件修改优化
+
+**通用写作 (1个 - VoiceCloud API)**:
+- `article_write` - 文章写作
 
 **测试工具 (3个 - 依赖链)**:
 - `tool_step1_get_user_info` - 获取用户信息
@@ -770,15 +775,15 @@ agent_client/
 
 ## 项目当前状态
 
-### 核心组件（2025年9月29日）
+### 核心组件（2025年10月）
 
 1. **OpenAI兼容HTTP服务器** （可配置端口，默认8080）
-2. **18个本地工具** （5基础 + 4文本 + 6简历 + 3测试）
+2. **19个本地工具** （6基础 + 7简历 + 2邮件 + 1写作 + 3测试）
 3. **MCP外部工具** （HTTP/WS/SSE/Stdio）
 4. **并发工具执行系统** ⭐
 5. **通用类型包架构**
 6. **流式参数传输**
-7. **智能系统提示词** （200行）
+7. **智能系统提示词** （动态选择）
 8. **配置管理系统** （YAML + 环境变量）⭐
 9. **企业级日志系统** （四类分离）⭐
 
@@ -807,10 +812,11 @@ agent_client/
 
 ### 工具生态
 
-**本地工具 (18个)**:
-- **基础 (5)**: 随机数、时间戳、字符串、数学、乘法
-- **文本 (4)**: 润色、缩写、续写、扩写
-- **简历 (6)**: 评分、建议、润色、面试、生成、全局润色
+**本地工具 (19个)**:
+- **基础 (6)**: 日期获取、文本润色、文本缩写、文本续写、文本扩写、中英文翻译
+- **简历 (7)**: 评分、建议、优化、面试、生成、全局润色
+- **邮件 (2)**: 邮件生成、邮件优化
+- **写作 (1)**: 文章写作
 - **测试 (3)**: step1/2/3依赖链
 
 **外部工具**:
