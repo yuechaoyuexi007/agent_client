@@ -208,7 +208,7 @@ func (q *OpenaiCli) ChatStreamWithPrompt(ctx context.Context, promptId string, p
     return resp, nil
 }
 
-func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.LLMMessage, tools []*mcp.Session, localRegistry *tools.LocalToolRegistry,is_tool_show bool) (chan *common.LLMResponse, error) {
+func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.LLMMessage, tools []*mcp.Session, localRegistry *tools.LocalToolRegistry, is_tool_show bool, reasoning bool) (chan *common.LLMResponse, error) {
     resp := make(chan *common.LLMResponse, 1024)
     utils.SafeGo(ctx, func() {
         // 复制消息避免修改原始数组
@@ -241,9 +241,15 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
                 os.WriteFile(debugFile, debugData, 0644)
             }
 
+            // 根据轮次和reasoning参数选择模型
+            selectedModel := q.model
+            if round == 0 && reasoning {
+                selectedModel = "deepseek-r1-pub" // 第一轮启用深度思考模型
+            }
+
             // 创建流式请求
             stream, err := q.client.CreateChatCompletionStream(ctx, openai.ChatCompletionRequest{
-                Model:      q.model,
+                Model:      selectedModel,
                 Messages:   chatMessages,
                 Tools:      openaiTools,
                 ToolChoice: "auto",
@@ -522,6 +528,7 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
                 ReasoningContent: choice.Delta.ReasoningContent,
                 Status:           common.MiddleIndex,
             }
+            fmt.Printf("收到推理内容: %s\n", choice.Delta.ReasoningContent)
         }
         // 处理内容
         if len(choice.Delta.Content) > 0 {

@@ -677,7 +677,86 @@ func (s *Session) callToolHTTP(...) {
 
 ---
 
-### 5. 类型系统重构
+### 5. 深度思考模型支持
+
+**功能说明**: 通过请求参数控制是否在首轮对话中使用深度思考模型，优化复杂推理场景
+
+#### 请求参数
+
+```json
+{
+  "model": "agent-local",
+  "messages": [...],
+  "reasoning": true,  // 布尔型，默认false
+  "stream": true
+}
+```
+
+#### 实现机制
+
+```go
+// internal/client/client_openai.go
+func (q *OpenaiCli) ChatStreamWithTools(
+    ctx context.Context,
+    messages []common.LLMMessage,
+    tools []*mcp.Session,
+    localRegistry *tools.LocalToolRegistry,
+    is_tool_show bool,
+    reasoning bool,  // 新增参数
+) (chan *common.LLMResponse, error) {
+    // 工具调用循环
+    for round := int32(0); round < q.round; round++ {
+        // 根据轮次和reasoning参数选择模型
+        selectedModel := q.model
+        if round == 0 && reasoning {
+            selectedModel = "deepseek-r1-pub"  // 第一轮使用深度思考模型
+        }
+
+        // 创建流式请求
+        stream, err := q.client.CreateChatCompletionStream(ctx,
+            openai.ChatCompletionRequest{
+                Model: selectedModel,
+                // ...
+            })
+        // ...
+    }
+}
+```
+
+#### 模型切换策略
+
+1. **第一轮对话** (`round == 0`):
+   - 当 `reasoning=true` 时，使用 `deepseek-r1-pub` 深度思考模型
+   - 当 `reasoning=false` 时，使用配置的默认模型（如 `deepseek-v3-0324`）
+
+2. **后续轮次** (`round > 0`):
+   - 无论 `reasoning` 值如何，统一使用配置的默认模型
+   - 保证后续工具调用和对话的响应速度
+
+#### 适用场景
+
+- 复杂数学计算
+- 逻辑推理问题
+- 需要深度分析的场景
+- 多步骤问题拆解
+
+#### 技术特点
+
+- **零配置**: 无需修改配置文件，仅通过请求参数控制
+- **灵活切换**: 每个请求独立决定是否启用深度思考
+- **性能优化**: 仅首轮使用深度思考模型，后续轮次快速响应
+- **向后兼容**: `reasoning` 默认为 `false`，不影响现有请求
+
+#### 实现位置
+
+- 请求结构: `internal/server/openai_server.go` - `ChatCompletionRequest`
+- 参数传递: `internal/server/openai_server.go` - `chatCompletionsHandler`
+- 接口定义: `internal/client/llm.go` - `LLMRepository`
+- 模型选择: `internal/client/client_openai.go` - `ChatStreamWithTools`
+
+---
+
+### 6. 类型系统重构
  
 **解决的问题**: main包和mcp包之间的循环依赖
 
@@ -840,6 +919,7 @@ agent_client/
 7. **智能系统提示词** （动态选择）
 8. **配置管理系统** （YAML + 环境变量）⭐
 9. **企业级日志系统** （四类分离）⭐
+10. **深度思考模型支持** （reasoning参数控制首轮模型）⭐
 
 ### 技术突破
 

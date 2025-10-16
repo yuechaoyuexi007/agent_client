@@ -52,7 +52,8 @@
     }
   ],
   "stream": true,
-  "is_tool_show": true
+  "is_tool_show": true,
+  "reasoning": false
 }
 ```
 
@@ -64,6 +65,7 @@
 | `messages` | array | 是 | 对话消息列表，支持多轮对话 |
 | `stream` | boolean | 是 | **必须为 true** 以启用流式响应 |
 | `is_tool_show` | boolean | 否 | 是否显示工具调用过程信息，默认 false |
+| `reasoning` | boolean | 否 | 是否启用深度思考模型（第一轮使用deepseek-r1-pub），默认 false |
 | `temperature` | float | 否 | 采样温度 (0-2)，默认由后端 LLM 决定 |
 | `max_tokens` | integer | 否 | 最大生成 token 数 |
 

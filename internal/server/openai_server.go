@@ -44,6 +44,7 @@ type ChatCompletionRequest struct {
 	Stop             []string                       `json:"stop,omitempty"`
 	User             string                         `json:"user,omitempty"`
 	IS_TOOL_SHOW     bool                           `json:"is_tool_show,omitempty"`
+	Reasoning        bool                           `json:"reasoning,omitempty"` // 是否启用深度思考模型
 }
 
 // ChatCompletionResponse OpenAI Chat Completion响应格式
@@ -242,6 +243,7 @@ func (s *OpenAICompatibleServer) chatCompletionsHandler(w http.ResponseWriter, r
 		"messages": originalMessagesForLog,
 		"stream": req.Stream,
 		"is_tool_show": req.IS_TOOL_SHOW,
+		"reasoning": req.Reasoning,
 		"max_tokens": req.MaxTokens,
 		"temperature": req.Temperature,
 	})
@@ -256,12 +258,12 @@ func (s *OpenAICompatibleServer) chatCompletionsHandler(w http.ResponseWriter, r
 	// 转换消息格式
 	messages := s.convertToLLMMessages(req.Messages)
 	is_tool_show := req.IS_TOOL_SHOW
-
-	
+	reasoning := req.Reasoning
 
 	logger.RequestInfo(requestID, "开始处理聊天请求", map[string]interface{}{
 		"converted_message_count": len(messages),
 		"tool_show_enabled": is_tool_show,
+		"reasoning_enabled": reasoning,
 	})
 
 	// 创建上下文（增加超时时间以支持多轮工具调用和长文本生成）
@@ -269,9 +271,9 @@ func (s *OpenAICompatibleServer) chatCompletionsHandler(w http.ResponseWriter, r
 	defer cancel()
 
 	if req.Stream {
-		s.handleStreamingResponse(w, r, ctx, messages, is_tool_show, requestID)
+		s.handleStreamingResponse(w, r, ctx, messages, is_tool_show, reasoning, requestID)
 	} else {
-		s.handleNonStreamingResponse(w, r, ctx, messages, is_tool_show, requestID)
+		s.handleNonStreamingResponse(w, r, ctx, messages, is_tool_show, reasoning, requestID)
 	}
 }
 
@@ -303,10 +305,10 @@ func (s *OpenAICompatibleServer) convertToLLMMessages(messages []openai.ChatComp
 }
 
 // handleNonStreamingResponse 处理非流式响应
-func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []common.LLMMessage, is_tool_show bool, requestID string) {
+func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []common.LLMMessage, is_tool_show bool, reasoning bool, requestID string) {
 	// 调用流式聊天服务
 	logger.RequestInfo(requestID, "调用LLM服务开始", nil)
-	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry, is_tool_show)
+	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry, is_tool_show, reasoning)
 	if err != nil {
 		logger.ResponseError(requestID, "LLM服务调用失败", map[string]interface{}{
 			"error": err.Error(),
@@ -396,7 +398,7 @@ func (s *OpenAICompatibleServer) handleNonStreamingResponse(w http.ResponseWrite
 }
 
 // handleStreamingResponse 处理流式响应
-func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []common.LLMMessage, is_tool_show bool, requestID string) {
+func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, r *http.Request, ctx context.Context, messages []common.LLMMessage, is_tool_show bool, reasoning bool, requestID string) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -410,7 +412,7 @@ func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, 
 
 	// 调用流式聊天服务
 	logger.RequestInfo(requestID, "开始流式响应处理", nil)
-	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry, is_tool_show)
+	respChan, err := s.openaiClient.ChatStreamWithTools(ctx, messages, s.mcpSessions, s.localRegistry, is_tool_show, reasoning)
 	if err != nil {
 		logger.ResponseError(requestID, "流式LLM服务调用失败", map[string]interface{}{
 			"error": err.Error(),
