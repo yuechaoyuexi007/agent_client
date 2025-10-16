@@ -158,7 +158,7 @@ data: [DONE]
 |------|------|------|
 | `index` | integer | 选项索引，通常为 0 |
 | `delta` | object | 增量内容对象 |
-| `finish_reason` | string\|null | 结束原因: `null`(继续) \| `"stop"`(正常结束) \| `"tool_calls"`(工具调用) |
+| `finish_reason` | string\|null | 结束原因: `null`(继续) \| `"stop"`(正常结束) \| `"tool_calls"`(工具调用,不用管) |
 
 #### Delta 对象
 
@@ -166,7 +166,7 @@ data: [DONE]
 |------|------|------|
 | `role` | string | 数据来源角色标识：<br>- `"assistant"`: 模型生成的内容（包括普通对话和reasoning）<br>- `"tool"`: 工具执行的输出（流式进度或结果） |
 | `content` | string | 增量文本内容，可能包含特殊标识：<br>- `<tool-start>`: 工具开始执行<br>- `<tool-end>`: 工具执行结束 |
-| `tool_calls` | array | 工具调用信息（仅在工具调用时出现） |
+| `tool_calls` | array | 工具调用信息（仅在模型返回完整的工具调用列表后会返回给服务端，但是实际上不用） |
 
 #### 工具元数据字段（扩展,在Choice对象下，仅在发生工具调用的情况下存在）
 

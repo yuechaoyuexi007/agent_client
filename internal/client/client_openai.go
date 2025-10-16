@@ -530,6 +530,7 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
                 Status:           common.MiddleIndex,
             }
             fmt.Printf("收到推理内容: %s\n", choice.Delta.ReasoningContent)
+            fmt.Printf("角色是: %s\n", choice.Delta.Role)
         }
         // 处理内容
         if len(choice.Delta.Content) > 0 {

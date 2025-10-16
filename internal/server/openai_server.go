@@ -439,10 +439,14 @@ func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, 
 			finalFinishReason = finishReason
 		} else if response.Content != "" {
 			delta.Content = response.Content
-			delta.Role = openai.ChatMessageRoleAssistant
+			delta.Role = response.Role
 			// 累积流式内容
 			streamContent.WriteString(response.Content)
-		} else if len(response.ToolCalls) > 0 {
+		} else if response.ReasoningContent != "" {
+			delta.ReasoningContent = response.ReasoningContent
+			delta.Role = response.Role
+			streamContent.WriteString(response.ReasoningContent)
+		}else if len(response.ToolCalls) > 0 {
 			delta.ToolCalls = response.ToolCalls
 			finishReason = "tool_calls"
 			finalFinishReason = finishReason

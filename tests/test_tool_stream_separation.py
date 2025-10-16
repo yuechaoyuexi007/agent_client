@@ -132,15 +132,15 @@ def test_concurrent_tool_stream():
 
     # 创建输出目录
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_dir = Path("./tool_stream_output") / timestamp
+    output_dir = Path("./test/tool_stream_output") / timestamp
     print(f"📁 输出目录: {output_dir}\n")
 
     # 创建记录器
     recorder = ToolStreamRecorder(output_dir)
 
     # 构造会触发多个工具并发调用的请求
-    # query = "同事帮我完成如下任务：1. 帮我续写这段话：'小明在回家的路上遇到了小红' 2. 帮我扩写一段话：'人工智能将彻底改变人类的生活方式'。"
-    query = "一个月有多少天"
+    query = "同事帮我完成如下任务：1. 帮我续写这段话：'小明在回家的路上遇到了小红' 2. 帮我扩写一段话：'人工智能将彻底改变人类的生活方式'。"
+    # query = "一个月有多少天"
     payload = {
         "model": "agent-local",
         "messages": [
