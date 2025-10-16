@@ -124,6 +124,14 @@ agent_client/
 
 **流式输出优化**:
 - 工具调用参数实时流式返回：工具名称和参数增量都通过`chan *common.LLMResponse`流式传输
+- **明确的角色标识**：所有流式数据都包含明确的`role`字段
+  - 模型生成的内容：`role: "assistant"`
+  - 工具执行的输出：`role: "tool"`
+  - 便于客户端区分数据来源并进行差异化展示
+- **工具生命周期标识**：每个工具调用包含开始和结束标记
+  - `<tool-start>`：工具开始执行，包含`ToolCallID`和`ToolName`标识
+  - `<tool-end>`：工具执行结束，包含执行结果状态码（`Code: 0`成功，`Code: 1`失败）
+  - 客户端可据此实现工具执行进度追踪和UI状态更新
 - **并发工具流式处理**：支持多个工具同时执行并流式输出，互不干扰
   - 每个工具使用独立的响应通道避免数据交错
   - `LLMResponse`结构体增强了`ToolExecutionID`、`ToolCallID`、`ToolName`、`IsToolData`字段用于流识别

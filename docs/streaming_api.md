@@ -164,8 +164,8 @@ data: [DONE]
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `role` | string | 仅在第一个 chunk 出现，值为 "assistant" |
-| `content` | string | 增量文本内容 |
+| `role` | string | 数据来源角色标识：<br>- `"assistant"`: 模型生成的内容（包括普通对话和reasoning）<br>- `"tool"`: 工具执行的输出（流式进度或结果） |
+| `content` | string | 增量文本内容，可能包含特殊标识：<br>- `<tool-start>`: 工具开始执行<br>- `<tool-end>`: 工具执行结束 |
 | `tool_calls` | array | 工具调用信息（仅在工具调用时出现） |
 
 #### 工具元数据字段（扩展,在Choice对象下，仅在发生工具调用的情况下存在）
@@ -280,46 +280,87 @@ data: [DONE]
 - 适合不需要向用户展示工具调用过程的场景
 
 ### 2. 工具执行阶段
-首先会返回一个本次执行工具个数的通知(可用也可不用)：
+
+工具执行包含三个阶段，每个阶段都有明确的标识：
+
+#### 阶段1：工具开始执行
+
 ```json
 {
   "choices": [{
     "delta": {
-      "content": ("🔧 开始执行 %d 个工具...\n", len(toolCalls))
+      "role": "tool",
+      "content": "<tool-start>"
     },
     "finish_reason": null,
-    "is_tool_data": true,
-    "tool_execution_id":"当前工具的批次id"(目前没用上),
+    "tool_call_id": "call_abc123",
+    "tool_name": "text_polish",
+    "tool_execution_id": "exec-uuid-123",
+    "is_tool_data": true
   }]
 }
 ```
-接下来真正执行工具，会产生流式输出：
+
+#### 阶段2：工具流式输出
+
 ```json
 {
   "choices": [{
     "delta": {
+      "role": "tool",
       "content": "工具执行的流式输出内容"
     },
     "finish_reason": null,
     "tool_call_id": "call_abc123",
     "tool_name": "text_polish",
-    "is_tool_data": true,
-    "tool_execution_id":"当前工具的批次id"(目前没用上),
+    "tool_execution_id": "exec-uuid-123",
+    "is_tool_data": true
   }]
 }
 ```
-**关键点**:
-- is_tool_data: true 标识这是工具执行产生的数据
-- tool_call_id 用于关联到具体的工具调用
-- 工具输出通过 delta.content 字段流式传输
 
-### 3. 并发工具执行
-当多个工具同时执行时，通过元数据字段区分：
+#### 阶段3：工具执行结束
+
 ```json
-// 工具 1 的输出
 {
   "choices": [{
-    "delta": {"content": "工具1的输出"},
+    "delta": {
+      "role": "tool",
+      "content": "<tool-end>"
+    },
+    "finish_reason": null,
+    "tool_call_id": "call_abc123",
+    "tool_name": "text_polish",
+    "tool_execution_id": "exec-uuid-123",
+    "is_tool_data": true
+  }]
+}
+```
+
+**注意**：
+- `<tool-end>` 的 chunk 还包含状态码信息（顶层字段，不在choices内）：
+  - `code: 0` 表示工具执行成功
+  - `code: 1` 表示工具执行失败
+
+**关键点**:
+- `role: "tool"` 明确标识这是工具相关数据（区别于模型的 `role: "assistant"`）
+- `is_tool_data: true` 标识这是工具执行产生的数据
+- `tool_call_id` 用于关联到具体的工具调用
+- `<tool-start>` 和 `<tool-end>` 标记工具的生命周期
+- 工具输出通过 `delta.content` 字段流式传输
+
+### 3. 并发工具执行
+
+当多个工具同时执行时，每个工具独立发送生命周期标识和输出：
+
+```json
+// 工具 1 开始
+{
+  "choices": [{
+    "delta": {
+      "role": "tool",
+      "content": "<tool-start>"
+    },
     "tool_execution_id": "exec-123",
     "tool_call_id": "call_abc",
     "tool_name": "text_polish",
@@ -327,10 +368,69 @@ data: [DONE]
   }]
 }
 
-// 工具 2 的输出（同时执行）
+// 工具 2 开始（可能同时或稍后）
 {
   "choices": [{
-    "delta": {"content": "工具2的输出"},
+    "delta": {
+      "role": "tool",
+      "content": "<tool-start>"
+    },
+    "tool_execution_id": "exec-123",
+    "tool_call_id": "call_def",
+    "tool_name": "text_expand",
+    "is_tool_data": true
+  }]
+}
+
+// 工具 1 的流式输出
+{
+  "choices": [{
+    "delta": {
+      "role": "tool",
+      "content": "工具1的输出"
+    },
+    "tool_execution_id": "exec-123",
+    "tool_call_id": "call_abc",
+    "tool_name": "text_polish",
+    "is_tool_data": true
+  }]
+}
+
+// 工具 2 的流式输出（交错出现）
+{
+  "choices": [{
+    "delta": {
+      "role": "tool",
+      "content": "工具2的输出"
+    },
+    "tool_execution_id": "exec-123",
+    "tool_call_id": "call_def",
+    "tool_name": "text_expand",
+    "is_tool_data": true
+  }]
+}
+
+// 工具 1 结束
+{
+  "choices": [{
+    "delta": {
+      "role": "tool",
+      "content": "<tool-end>"
+    },
+    "tool_execution_id": "exec-123",
+    "tool_call_id": "call_abc",
+    "tool_name": "text_polish",
+    "is_tool_data": true
+  }]
+}
+
+// 工具 2 结束
+{
+  "choices": [{
+    "delta": {
+      "role": "tool",
+      "content": "<tool-end>"
+    },
     "tool_execution_id": "exec-123",
     "tool_call_id": "call_def",
     "tool_name": "text_expand",
@@ -338,10 +438,13 @@ data: [DONE]
   }]
 }
 ```
+
 **识别策略**:
-- 相同 tool_execution_id = 同一批并发工具
-- 不同 tool_call_id = 不同的工具实例
-- 通过 tool_call_id 唯一标识并分离数据流
+- 相同 `tool_execution_id` = 同一批并发工具
+- 不同 `tool_call_id` = 不同的工具实例
+- 通过 `tool_call_id` 唯一标识并分离数据流
+- 每个工具的 `<tool-start>` 和 `<tool-end>` 配对，中间是该工具的输出
+- 客户端可以为每个 `tool_call_id` 创建独立的UI组件或进度条
 
 ### 4. 最终响应阶段
 工具执行完成后，模型生成最终回复(这个部分现在是人工中止，就拿最终工具的返回作为最终结果)：

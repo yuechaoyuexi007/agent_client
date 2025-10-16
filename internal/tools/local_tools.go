@@ -705,7 +705,7 @@ func callVoiceCloudAPI(ctx context.Context, promptID string, promptParam map[str
 						Code:       0,
 						FinishFlag: false,
 						Content:    content,
-						Role:       "assistant",
+						Role:       "tool",
 						Status:     1, // MiddleIndex
 					}
 				}

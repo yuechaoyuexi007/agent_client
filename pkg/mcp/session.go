@@ -1050,7 +1050,7 @@ func (s *Session) callToolHTTP(ctx context.Context, name string, arguments map[s
             }
         }
     }
-
+    
     if err := scanner.Err(); err != nil {
         return nil, fmt.Errorf("error reading SSE stream: %w", err)
     }

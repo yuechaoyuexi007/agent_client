@@ -275,7 +275,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
                 break
             }
 
-            // 添加助手消息（包含工具调用）
+            // 添加助手消息（包含工具调用的声明和模型的普通内容回复，role都是assistant）
             assistantMsg := common.LLMMessage{
                 Role:      openai.ChatMessageRoleAssistant,
                 Content:   content,
@@ -298,8 +298,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
 
                 resultsChan := make(chan toolResult, len(toolCalls))
 
-                // 发送工具执行开始通知
-                q.mergeToolStreams(ctx, toolCalls, executionID, resp)
+                
 
                 // 并发执行所有工具
                 var wg sync.WaitGroup
@@ -325,6 +324,8 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
                             "execution_id": executionID,
                             "unique_tool_id": fmt.Sprintf("%s-%s", executionID, tc.ID), // 组合唯一标识
                         })
+                        // 发送工具执行开始通知
+                        q.mergeToolStreams(ctx, toolCalls, executionID, resp,tc)
                         result, err := q.executeToolCall(ctx, tc, tools, localRegistry, toolResp)
                         if err != nil {
                             logger.ToolError("", fmt.Sprintf("工具执行失败: %s (callID: %s)", tc.Function.Name, tc.ID), map[string]interface{}{
@@ -359,7 +360,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
                     wg.Wait()
                     close(resultsChan)
                 })
-
+                
                 // 收集结果并添加到消息历史
                 for result := range resultsChan {
                     if result.err != nil {
@@ -523,7 +524,7 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
             resp <- &common.LLMResponse{
                 Code:             0,
                 FinishFlag:       false,
-                Role:             choice.Delta.Role,
+                Role:             choice.Delta.Role,  // 这个地方应该是assistant
                 MessageID:        messageID,
                 ReasoningContent: choice.Delta.ReasoningContent,
                 Status:           common.MiddleIndex,
@@ -539,10 +540,11 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
                     Code:       0,
                     FinishFlag: false,
                     MessageID:  messageID,
-                    Role:       choice.Delta.Role,
+                    Role:       choice.Delta.Role,// 这个地方应该是assistant
                     Content:    choice.Delta.Content,
                     Status:     common.MiddleIndex,
                 }
+                fmt.Printf("角色是: %s\n", choice.Delta.Role)
             } else {
                 fmt.Printf("非第一轮有非工具调用的内容了，直接break，不再调用工具了\n")
                 fmt.Printf("内容是: %s\n", choice.Delta.Content)
@@ -650,8 +652,17 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
                     Role:       openai.ChatMessageRoleUser,
                     MessageID:  messageID,
                     ToolCallID: toolCall.ID,
-                    Content:    fmt.Sprintf("本地工具执行失败: %v", err),
+                    Content:    fmt.Sprintf("工具执行失败: %v", err),
                     Status:     common.MiddleIndex,
+                }
+                // 发送一个工具调用结束标志 即使是错了也得给标识
+                resp <- &common.LLMResponse{
+                    Code:       1,
+                    MessageID:  messageID,
+                    FinishFlag: false,
+                    Content:    "<tool-end>",
+                    Role:       "tool",
+                    Status:     1, // MiddleIndex
                 }
                 return "", err
             }
@@ -662,6 +673,16 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
                 resultStr = string(resultBytes)
             } else {
                 resultStr = fmt.Sprintf("%v", result)
+            }
+
+            // 发送一个工具调用结束标志
+            resp <- &common.LLMResponse{
+                Code:       0,
+                MessageID:  messageID,
+                FinishFlag: false,
+                Content:    "<tool-end>",
+                Role:       "tool",
+                Status:     1, // MiddleIndex
             }
 
             return resultStr, nil
@@ -710,6 +731,23 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
     })
 
     result, _, err := targetSession.CallTool(ctx, toolCall.Function.Name, arguments, resp)
+
+    // 根据执行结果设置状态码
+    var code int32
+    if err != nil {
+        code = 1
+    }
+
+    // 发结束标识，即使是错了，也得发一个，让前端知道
+    resp <- &common.LLMResponse{
+        Code:       code,
+        MessageID:  messageID,
+        FinishFlag: false,
+        Content:    "<tool-end>",
+        Role:       "tool",
+        Status:     1, // MiddleIndex
+    }
+
     if err != nil {
         logger.ToolError("", fmt.Sprintf("MCP工具执行失败: %s (callID: %s)", toolCall.Function.Name, toolCall.ID), map[string]interface{}{
             "tool_name": toolCall.Function.Name,
@@ -718,7 +756,6 @@ func (q *OpenaiCli) executeToolCall(ctx context.Context, toolCall openai.ToolCal
         })
         return "", fmt.Errorf("tool execution failed: %w", err)
     }
-
     logger.ToolInfo("", fmt.Sprintf("MCP工具执行成功: %s (callID: %s)", toolCall.Function.Name, toolCall.ID), map[string]interface{}{
         "tool_name": toolCall.Function.Name,
         "tool_call_id": toolCall.ID,
@@ -857,21 +894,23 @@ func (q *OpenaiCli) forwardToolStream(ctx context.Context, toolName, executionID
     }
 }
 
-// mergeToolStreams 合并多个工具流，协调整体流式处理
-func (q *OpenaiCli) mergeToolStreams(_ context.Context, toolCalls []openai.ToolCall, executionID string, resp chan<- *common.LLMResponse) {
-    // 发送工具执行开始通知
+
+// 现在把这个作为工具调用的起始阶段，Role是tool，Content是工具调用开始标识
+func (q *OpenaiCli) mergeToolStreams(_ context.Context, toolCalls []openai.ToolCall, executionID string, resp chan<- *common.LLMResponse,tc openai.ToolCall) {
+    
+    // 发送工具执行开始或者结束通知
     resp <- &common.LLMResponse{
         Code:            0,
         FinishFlag:      false,
-        Role:           "assistant",
-        Content:        fmt.Sprintf("\n🔧 开始执行 %d 个工具...\n", len(toolCalls)),
+        Role:           "tool",
+        // Content:        fmt.Sprintf("\n🔧 开始执行 %d 个工具...\n", len(toolCalls)),
+        Content:        "<tool-start>", // 统一标识，方便前端处理
         ToolExecutionID: executionID,
         IsToolData:      true,
         Status:         common.FirstIndex,
+        ToolName:       tc.Function.Name,
+        ToolCallID:     tc.ID,
     }
-
-    // 这个函数的主要作用是发送开始通知，实际的流合并由forwardToolStream处理
-    // 不需要阻塞等待，直接返回让主流程继续
 }
 
 var _ LLMRepository = (*OpenaiCli)(nil)

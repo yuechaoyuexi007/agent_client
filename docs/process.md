@@ -637,6 +637,44 @@ func convertToLLMMessages(messages []Message, systemPrompt string) []LLMMessage 
 - **优化前**: `"内容: 今天""内容: 天气""内容: 很好"`
 - **优化后**: `"今天天气很好"`（连续流式）
 
+**新增特性（2025年10月）**：
+
+1. **明确的角色标识机制**
+   - 所有流式数据都包含`role`字段，明确标识数据来源
+   - **模型生成内容**: `role: "assistant"`
+     - 来自LLM的直接响应
+     - 包括普通对话和reasoning内容
+   - **工具执行输出**: `role: "tool"`
+     - 来自本地工具或MCP工具的执行结果
+     - 包括流式进度和最终结果
+   - **实现位置**:
+     - `internal/client/client_openai.go:528,542` - 模型响应标识
+     - `internal/client/client_openai.go:759,771` - 工具结果标识
+     - `internal/tools/local_tools.go:708` - 本地工具流式输出标识
+
+2. **工具生命周期标识**
+   - 每个工具调用都有明确的开始和结束标记
+   - **`<tool-start>`**: 工具开始执行
+     - 发送时机：工具执行前（`client_openai.go:328`）
+     - 包含信息：`ToolCallID`、`ToolName`、`ToolExecutionID`
+     - 角色标识：`role: "tool"`
+   - **`<tool-end>`**: 工具执行结束
+     - 发送时机：工具执行完成后（成功或失败）
+     - 包含信息：执行状态码（`Code: 0`成功，`Code: 1`失败）
+     - 角色标识：`role: "tool"`
+     - 实现位置：
+       - 本地工具：`client_openai.go:672-679`（成功）、`659-666`（失败）
+       - MCP工具：`client_openai.go:742-749`
+   - **并发场景支持**：
+     - 多个工具并发时，每个工具独立发送自己的`<tool-start>`和`<tool-end>`
+     - 通过`ToolCallID`唯一标识，客户端可准确匹配工具的生命周期
+
+3. **客户端应用场景**
+   - **进度追踪**: 通过`<tool-start>`和`<tool-end>`实现工具执行进度条
+   - **状态更新**: 根据`Code`字段显示成功/失败状态
+   - **差异化展示**: 根据`role`字段对模型内容和工具输出采用不同UI样式
+   - **并发可视化**: 在UI中同时展示多个工具的执行状态
+
 ---
 
 ### 4. MCP工具流式支持
