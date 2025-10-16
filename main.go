@@ -3,7 +3,7 @@ package main
 import (
 	"flag"
 	"log"
-    "fmt"
+    // "fmt"
 	"agent_client/internal/client"
 	"agent_client/internal/config"
 	"agent_client/internal/logger"
@@ -98,7 +98,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("加载系统提示词失败: %v", err)
 	}
-    fmt.Println("使用的系统提示词文件:", systemPrompt)
+    // fmt.Println("使用的系统提示词文件:", systemPrompt)
 	logger.SystemInfo("系统提示词加载完成", map[string]interface{}{
 		"prompt_file": promptFile,
 		"prompt_type": prompt.GetPromptType(promptFile),

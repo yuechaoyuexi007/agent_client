@@ -25,7 +25,7 @@ tools:
     enabled_groups:
         - basic
         # - email
-        - writing
+        # - writing
         - resume
         # - test
         # - all  # 启用所有工具组

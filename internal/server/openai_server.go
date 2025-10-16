@@ -264,8 +264,8 @@ func (s *OpenAICompatibleServer) chatCompletionsHandler(w http.ResponseWriter, r
 		"tool_show_enabled": is_tool_show,
 	})
 
-	// 创建上下文
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	// 创建上下文（增加超时时间以支持多轮工具调用和长文本生成）
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
 	if req.Stream {
@@ -444,7 +444,8 @@ func (s *OpenAICompatibleServer) handleStreamingResponse(w http.ResponseWriter, 
 			delta.ToolCalls = response.ToolCalls
 			finishReason = "tool_calls"
 			finalFinishReason = finishReason
-			// 累积工具调用
+			// 累积工具调用 processToolStream函数存在工具调用的时候，在工具申明结束之后会走到这里
+			fmt.Printf("调试用，走到这里了，工具调用：%v\n", response.ToolCalls)
 			streamToolCalls = append(streamToolCalls, response.ToolCalls...)
 		}
 

@@ -300,7 +300,7 @@ func (r *LocalToolRegistry) registerResumeTools() {
 	// 简历优化工具，根据修改建议进行优化
 	r.RegisterTool(&LocalTool{
 		Name:        "resume_optimize",
-		Description: "简历优化工具，根据简历、JD、用户关注内容和resume_advice工具给出的优化建议进行优化修改",
+		Description: "简历优化工具,该工具依赖于简历简易工具。根据简历全文内容、JD(岗位描述)、用户关注内容(选中内容)和优化建议(resume_advice工具(简历优化建议工具)的结果)进行优化修改",
 		Parameters: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -319,11 +319,10 @@ func (r *LocalToolRegistry) registerResumeTools() {
 				},
 				"suggestion": map[string]interface{}{
 					"type":        "string",
-					"description": "优化建议，没有时传入空字符串",
-					"default":     "",
+					"description": "优化建议，resume_advice工具(简历优化建议工具)的结果",			
 				},
 			},
-			"required": []string{"resume", "JD"},
+			"required": []string{"resume", "JD","suggestion"},
 		},
 		Function: resumePolish,
 	})

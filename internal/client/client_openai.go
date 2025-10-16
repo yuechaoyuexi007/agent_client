@@ -6,8 +6,10 @@ import (
     "errors"
     "fmt"
     "io"
+    "os"
     "strings"
     "sync"
+    "time"
 
     "agent_client/internal/config"
     "agent_client/internal/logger"
@@ -225,6 +227,20 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
             chatMessages := LLMMessagesToOpenAIChatCompletionMessages(currentMessages)
             // fmt.Printf("[DEBUG] Round %d - chatMessages 内容: %+v\n", round, chatMessages)
 
+            // 调试：将每轮的消息写入文件
+            debugDir := "./debug_messages"
+            os.MkdirAll(debugDir, 0755)
+            debugFile := fmt.Sprintf("%s/round_%d_%s.json", debugDir, round, time.Now().Format("20060102_150405"))
+            if debugData, err := json.MarshalIndent(map[string]interface{}{
+                "round":        round,
+                "timestamp":    time.Now().Format("2006-01-02 15:04:05"),
+                "model":        q.model,
+                "tool_count":   len(openaiTools),
+                "messages":     chatMessages,
+            }, "", "  "); err == nil {
+                os.WriteFile(debugFile, debugData, 0644)
+            }
+
             // 创建流式请求
             stream, err := q.client.CreateChatCompletionStream(ctx, openai.ChatCompletionRequest{
                 Model:      q.model,
@@ -232,6 +248,7 @@ func (q *OpenaiCli) ChatStreamWithTools(ctx context.Context, messages []common.L
                 Tools:      openaiTools,
                 ToolChoice: "auto",
                 Stream:     true,
+                MaxTokens:  4096,
             })
 
             if err != nil {
@@ -521,6 +538,7 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
                 }
             } else {
                 fmt.Printf("非第一轮有非工具调用的内容了，直接break，不再调用工具了\n")
+                fmt.Printf("内容是: %s\n", choice.Delta.Content)
                 break // 如果有内容,并且不是第一轮，说明不再调用工具了，直接返回，不要模型对工具的解释，这对工具的要求就比较高了
             } 
             
@@ -554,8 +572,10 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
                             FinishFlag: false,
                             MessageID:  messageID,
                             Role:       openai.ChatMessageRoleAssistant,
-                            Content:    fmt.Sprintf("🔧 调用工具: %s\n", deltaToolCall.Function.Name),
+                            Content:    fmt.Sprintf("\n🔧 调用工具: %s\n", deltaToolCall.Function.Name),
                             Status:     common.MiddleIndex,
+                            ToolCallID: deltaToolCall.ID,
+                            IsToolData: true,      // 标识是否为工具相关数据
                         }                        
                     }
                     
@@ -571,6 +591,8 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
                             Role:       openai.ChatMessageRoleAssistant,
                             Content:    deltaToolCall.Function.Arguments,
                             Status:     common.MiddleIndex,
+                            ToolCallID: deltaToolCall.ID,
+                            IsToolData: true,      // 标识是否为工具相关数据
                         }
                     }                
                 }
@@ -835,7 +857,7 @@ func (q *OpenaiCli) mergeToolStreams(_ context.Context, toolCalls []openai.ToolC
         Code:            0,
         FinishFlag:      false,
         Role:           "assistant",
-        Content:        fmt.Sprintf("🔧 开始执行 %d 个工具...\n", len(toolCalls)),
+        Content:        fmt.Sprintf("\n🔧 开始执行 %d 个工具...\n", len(toolCalls)),
         ToolExecutionID: executionID,
         IsToolData:      true,
         Status:         common.FirstIndex,

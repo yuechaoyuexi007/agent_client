@@ -50,3 +50,6 @@ build/
 tmp/
 temp/
 tests/tool_stream_output
+
+# Debug files
+debug_messages/
