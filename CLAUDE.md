@@ -151,6 +151,8 @@ agent_client/
 ## 开发命令
 
 ### 构建和运行
+
+#### 本地运行
 ```bash
 # 构建应用程序
 go build -o agent_client .
@@ -175,6 +177,64 @@ go run . --config config.yaml
 # http://localhost:8080/v1/models - 模型列表
 # http://localhost:8080/v1/chat/completions - 聊天完成API
 ```
+
+#### Docker部署
+
+**方式1：使用配置文件（推荐，与本地运行一致）**
+```bash
+# 1. 准备配置文件（确保config.yaml已配置好API密钥）
+vim config.yaml
+
+# 2. 使用Docker Compose部署
+docker-compose up -d
+
+# 3. 查看容器日志
+docker-compose logs -f
+
+# 4. 停止服务
+docker-compose down
+```
+
+**方式2：使用环境变量（适合生产环境）**
+```bash
+# 1. 修改docker-compose.yml，取消注释environment部分
+
+# 2. 创建.env文件
+cat > .env <<EOF
+OPENAI_API_KEY=your-openai-key
+VOICECLOUD_API_KEY=your-voicecloud-key
+EOF
+
+# 3. 启动服务
+docker-compose up -d
+```
+
+**使用Docker直接运行**
+```bash
+# 构建镜像
+docker build -t agent-client:latest .
+
+# 使用配置文件方式
+docker run -d --name agent-client -p 8080:8080 \
+  -v $(pwd)/config.yaml:/app/config.yaml:ro \
+  -v $(pwd)/logs:/app/logs \
+  -v $(pwd)/prompt:/app/prompt:ro \
+  agent-client:latest
+
+# 或使用环境变量方式
+docker run -d --name agent-client -p 8080:8080 \
+  -e OPENAI_API_KEY=your-key \
+  -e VOICECLOUD_API_KEY=your-key \
+  -v $(pwd)/config.yaml:/app/config.yaml:ro \
+  -v $(pwd)/logs:/app/logs \
+  -v $(pwd)/prompt:/app/prompt:ro \
+  agent-client:latest
+```
+
+**说明**：
+- 默认使用配置文件方式，与本地运行保持一致
+- 环境变量可以覆盖配置文件中的值（优先级更高）
+- 详细的Docker部署文档参考：📖 **[docs/docker_deployment.md](docs/docker_deployment.md)**
 
 ### 测试
 ```bash
@@ -420,7 +480,17 @@ VERSION=1.0.0
 - **配置文件管理**: 首次运行会自动创建`config.yaml`，请根据实际情况修改
 - **环境变量优先**: 生产环境建议使用环境变量覆盖敏感配置
 - **工具调用限制**: 最大轮次60次迭代（可配置）
-- **系统要求**: Go 1.21+版本
+- **系统要求**:
+  - 本地运行：Go 1.21+版本
+  - Docker部署：Docker 20.10+、Docker Compose 2.0+（可选）
+
+### Docker部署特性
+- **国内网络优化**: 配置阿里云Go代理（`GOPROXY=https://mirrors.aliyun.com/goproxy/`），解决依赖下载超时问题
+- **权限自动适配**: 容器使用运行环境的实际用户（`user: "${UID:-1000}:${GID:-1000}"`），避免权限冲突
+- **多阶段构建**: 最终镜像大小约30-50MB，优化部署效率
+- **配置文件优先**: 默认使用`config.yaml`配置，与本地运行保持一致
+- **灵活挂载**: 支持配置文件、日志目录、prompt文件的卷挂载
+- **健康检查**: 内置健康检查机制，自动监控服务状态
 
 ### 开发注意事项
 - IMPORTANT：当需要执行脚本或者命令来验证修复时，不要执行，直接告诅该怎么做

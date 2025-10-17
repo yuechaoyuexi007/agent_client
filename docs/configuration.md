@@ -193,28 +193,127 @@ export SERVER_PORT=8080
 ```
 
 ### Docker部署
-```dockerfile
-# Dockerfile示例
-FROM golang:1.21-alpine AS builder
-WORKDIR /app
-COPY . .
-RUN go build -o agent_client .
 
-FROM alpine:latest
-RUN apk --no-cache add ca-certificates
-WORKDIR /root/
-COPY --from=builder /app/agent_client .
-COPY --from=builder /app/config.yaml .
+详细的Docker部署指南请参考：📖 **[Docker部署完整文档](docker_deployment.md)**
 
-# 环境变量配置
-ENV ENVIRONMENT=production
-ENV LOG_LEVEL=INFO
-ENV SERVER_HOST=0.0.0.0
-ENV SERVER_PORT=8080
+Docker部署支持两种配置方式，可以根据需求灵活选择：
 
-EXPOSE 8080
-CMD ["./agent_client"]
+#### 方式1：使用配置文件（推荐，默认方式）
+
+**优势**：与本地运行保持一致，配置统一管理
+
+**1. 准备配置文件**
+```bash
+# 确保config.yaml已配置好
+vim config.yaml
 ```
+
+**2. 启动服务**
+```bash
+# 使用Docker Compose
+docker-compose up -d
+
+# 查看日志
+docker-compose logs -f
+```
+
+**docker-compose.yml 默认配置**：
+```yaml
+version: '3.8'
+services:
+  agent-client:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    volumes:
+      # 配置文件（必需）
+      - ./config.yaml:/app/config.yaml:ro
+      # 日志持久化
+      - ./logs:/app/logs
+      # prompt文件
+      - ./prompt:/app/prompt:ro
+```
+
+#### 方式2：使用环境变量覆盖
+
+**优势**：保护敏感信息，适合生产环境
+
+**1. 创建环境变量文件**
+```bash
+cat > .env <<EOF
+OPENAI_API_KEY=your-openai-api-key
+VOICECLOUD_API_KEY=your-voicecloud-api-key
+EOF
+```
+
+**2. 修改docker-compose.yml**
+
+取消注释 `environment` 部分：
+```yaml
+services:
+  agent-client:
+    # ...
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - VOICECLOUD_API_KEY=${VOICECLOUD_API_KEY}
+```
+
+**3. 启动服务**
+```bash
+docker-compose up -d
+```
+
+#### 混合方式（生产环境推荐）
+
+结合两种方式的优点：非敏感配置使用配置文件，敏感信息使用环境变量
+
+```yaml
+services:
+  agent-client:
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./logs:/app/logs
+    environment:
+      # 只覆盖敏感信息
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - VOICECLOUD_API_KEY=${VOICECLOUD_API_KEY}
+      - ENVIRONMENT=production
+```
+
+#### 使用Docker直接部署
+
+**使用配置文件方式**
+```bash
+docker build -t agent-client:latest .
+docker run -d --name agent-client -p 8080:8080 \
+  -v $(pwd)/config.yaml:/app/config.yaml:ro \
+  -v $(pwd)/logs:/app/logs \
+  -v $(pwd)/prompt:/app/prompt:ro \
+  agent-client:latest
+```
+
+**使用环境变量方式**
+```bash
+docker run -d --name agent-client -p 8080:8080 \
+  -e OPENAI_API_KEY=your-key \
+  -e VOICECLOUD_API_KEY=your-key \
+  -v $(pwd)/config.yaml:/app/config.yaml:ro \
+  -v $(pwd)/logs:/app/logs \
+  -v $(pwd)/prompt:/app/prompt:ro \
+  agent-client:latest
+```
+
+#### Docker配置特点
+
+- **多阶段构建**：优化镜像大小（约30-50MB）
+- **非root用户**：容器以非root用户运行，增强安全性
+- **健康检查**：自动检测容器健康状态
+- **卷挂载**：日志和配置文件持久化
+- **资源限制**：可配置CPU和内存限制
+- **时区设置**：默认使用Asia/Shanghai时区
+- **灵活配置**：支持配置文件、环境变量和混合方式
 
 ### Kubernetes部署
 ```yaml

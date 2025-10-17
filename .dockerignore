@@ -1,0 +1,47 @@
+# Git相关
+.git
+.gitignore
+.github
+
+# IDE和编辑器
+.vscode
+.idea
+*.swp
+*.swo
+*~
+
+# 构建产物
+agent_client
+*.exe
+*.out
+*.test
+
+# 日志文件
+logs/
+*.log
+
+# 配置文件（包含敏感信息）
+config.yaml
+.env
+
+# 文档（不需要包含在镜像中）
+docs/
+*.md
+!README.md
+
+# 测试文件
+tests/
+*_test.go
+
+# 临时文件
+tmp/
+temp/
+*.tmp
+
+# macOS
+.DS_Store
+
+# Docker相关
+Dockerfile
+.dockerignore
+docker-compose.yml

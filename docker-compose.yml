@@ -1,0 +1,67 @@
+services:
+  agent-client:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: agent-client:latest
+    container_name: agent-client
+    restart: unless-stopped
+
+    # 使用当前用户运行容器（解决权限问题）
+    user: "${UID:-1000}:${GID:-1000}"
+
+    # 端口映射
+    ports:
+      - "8080:8080"
+
+    # 挂载卷（推荐使用配置文件方式）
+    volumes:
+      # 配置文件（必需：包含所有配置）
+      - ./config.yaml:/app/config.yaml:ro
+      # 日志持久化
+      - ./logs:/app/logs
+      # prompt文件
+      - ./prompt:/app/prompt:ro
+
+    # 环境变量配置（可选：用于覆盖配置文件中的敏感信息）
+    # 取消注释以下行可以使用环境变量覆盖配置文件中的对应值
+    # environment:
+      # OpenAI配置
+      # - OPENAI_API_KEY=${OPENAI_API_KEY}
+      # - OPENAI_BASE_URL=${OPENAI_BASE_URL}
+      # - OPENAI_MODEL=${OPENAI_MODEL}
+
+      # VoiceCloud配置
+      # - VOICECLOUD_API_KEY=${VOICECLOUD_API_KEY}
+      # - VOICECLOUD_BASE_URL=${VOICECLOUD_BASE_URL}
+
+      # 服务器配置
+      # - SERVER_PORT=${SERVER_PORT:-8080}
+      # - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      # - ENVIRONMENT=${ENVIRONMENT:-production}
+
+    # 健康检查
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+    # 资源限制
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+
+    # 网络配置
+    networks:
+      - agent-network
+
+networks:
+  agent-network:
+    driver: bridge
