@@ -77,11 +77,16 @@ agent_client/
 **本地工具集成**:
 - `internal/tools/local_tools.go`中的`LocalToolRegistry`管理本地工具注册表
 - 内置多个本地工具，按功能分为5个工具组：
-  - **basic组**（6个）：获取当前日期、文本润色、文本缩写、文本续写、文本扩写、中英文翻译
+  - **basic组**（7个）：获取当前日期、文本润色、文本缩写、文本续写、文本扩写、中英文翻译、AI图片生成
   - **resume组**（7个）：简历综合评分、简历建议、简历优化、简历模拟面试、简历生成、简历全局润色
   - **email组**（2个）：邮件生成、邮件修改优化
   - **writing组**（1个）：文章写作
   - **test组**（3个）：工具依赖链测试工具（tool_step1_get_user_info、tool_step2_process_info、tool_step3_combine_results）
+- **AI图片生成工具**（`image_generate`）：
+  - 基于豆包Seedream 4.0模型，支持文生图和图生图两种模式
+  - 必需参数：`query`（图片描述提示词）
+  - 可选参数：`image_url`（参考图片URL，提供时使用图生图模式）
+  - 返回生成的图片URL，图片尺寸为1024x1024
 - **工具分组配置**：通过`config.yaml`中的`tools.enabled_groups`配置启用的工具组
   - 支持分组：`basic`、`resume`、`email`、`writing`、`test`、`all`（启用所有工具）
   - 可以组合多个分组，例如：`[basic, resume, email]`

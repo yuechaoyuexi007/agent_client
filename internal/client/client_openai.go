@@ -534,24 +534,33 @@ func (q *OpenaiCli) processToolStream(ctx context.Context, stream *openai.ChatCo
         }
         // 处理内容
         if len(choice.Delta.Content) > 0 {
-            if isFirstRound {
-                content.WriteString(choice.Delta.Content)
-                // 流式输出内容
-                resp <- &common.LLMResponse{
-                    Code:       0,
-                    FinishFlag: false,
-                    MessageID:  messageID,
-                    Role:       choice.Delta.Role,// 这个地方应该是assistant
-                    Content:    choice.Delta.Content,
-                    Status:     common.MiddleIndex,
-                }
-                fmt.Printf("角色是: %s\n", choice.Delta.Role)
-            } else {
-                fmt.Printf("非第一轮有非工具调用的内容了，直接break，不再调用工具了\n")
-                fmt.Printf("内容是: %s\n", choice.Delta.Content)
-                break // 如果有内容,并且不是第一轮，说明不再调用工具了，直接返回，不要模型对工具的解释，这对工具的要求就比较高了
-            } 
+            // if isFirstRound {
+            //     content.WriteString(choice.Delta.Content)
+            //     // 流式输出内容
+            //     resp <- &common.LLMResponse{
+            //         Code:       0,
+            //         FinishFlag: false,
+            //         MessageID:  messageID,
+            //         Role:       choice.Delta.Role,// 这个地方应该是assistant
+            //         Content:    choice.Delta.Content,
+            //         Status:     common.MiddleIndex,
+            //     }
+            //     fmt.Printf("角色是: %s\n", choice.Delta.Role)
+            // } else {
+            //     fmt.Printf("非第一轮有非工具调用的内容了，直接break，不再调用工具了\n")
+            //     fmt.Printf("内容是: %s\n", choice.Delta.Content)
+            //     break // 如果有内容,并且不是第一轮，说明不再调用工具了，直接返回，不要模型对工具的解释，这对工具的要求就比较高了
+            // }
             
+            //不阻止模型总结了，
+            resp <- &common.LLMResponse{
+                Code:       0,
+                FinishFlag: false,
+                MessageID:  messageID,
+                Role:       choice.Delta.Role,// 这个地方应该是assistant
+                Content:    choice.Delta.Content,
+                Status:     common.MiddleIndex,
+            }
         }
 
         // 处理工具调用

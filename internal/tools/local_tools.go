@@ -242,6 +242,27 @@ func (r *LocalToolRegistry) registerBasicTools() {
 		},
 		Function: textTranslate,
 	})
+
+	// 图片生成工具
+	r.RegisterTool(&LocalTool{
+		Name:        "image_generate",
+		Description: "AI图片生成工具，支持文生图和图生图两种模式。可以根据文本描述生成图片，也可以基于参考图片进行图片生成",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"query": map[string]interface{}{
+					"type":        "string",
+					"description": "图片生成的文本描述（prompt），描述你想要生成的图片内容",
+				},
+				"image_url": map[string]interface{}{
+					"type":        "string",
+					"description": "参考图片URL（可选），如果提供则使用图生图模式，根据参考图片生成新图片",
+				},
+			},
+			"required": []string{"query"},
+		},
+		Function: imageGenerate,
+	})
 }
 
 // registerResumeTools 注册简历处理工具
@@ -911,6 +932,122 @@ func textTranslate(ctx context.Context, arguments map[string]interface{}, resp c
 	}
 
 	return result, nil
+}
+
+// ImageGenerateRequest 图片生成API请求结构
+type ImageGenerateRequest struct {
+	Model     string                 `json:"model"`
+	Platform  string                 `json:"platform"`
+	ExtParams map[string]interface{} `json:"extParams"`
+}
+
+// ImageGenerateResponse 图片生成API响应结构
+type ImageGenerateResponse struct {
+	Created int64 `json:"created"`
+	Data    []struct {
+		URL string `json:"url"`
+	} `json:"data"`
+}
+
+// imageGenerate 图片生成工具
+func imageGenerate(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	// 获取必需参数：query
+	queryVal, ok := arguments["query"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: query")
+	}
+
+	query, ok := queryVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("query parameter must be a string")
+	}
+
+	if query == "" {
+		return nil, fmt.Errorf("query cannot be empty")
+	}
+
+	// 获取可选参数：image_url
+	imageURL := ""
+	if imageURLVal, ok := arguments["image_url"]; ok {
+		if url, ok := imageURLVal.(string); ok {
+			imageURL = url
+		}
+	}
+
+	// 构建请求参数
+	extParams := map[string]interface{}{
+		"prompt":          query,
+		"response_format": "url",
+		"size":            "1024x1024",
+		"seed":            12,
+		"watermark":       true,
+	}
+
+	// 如果提供了参考图片URL，使用图生图模式
+	if imageURL != "" {
+		extParams["image"] = imageURL
+		fmt.Printf("🎨 图生图模式 - 参考图片: %s\n", imageURL)
+	} else {
+		fmt.Printf("🎨 文生图模式\n")
+	}
+
+	// 构建请求体
+	reqBody := ImageGenerateRequest{
+		Model:     "doubao-seedream-4.0",
+		Platform:  "volces",
+		ExtParams: extParams,
+	}
+
+	jsonData, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request: %v", err)
+	}
+
+	// 创建HTTP请求
+	apiURL := "https://imodel.xfinfr.com/api/v1/images/generate"
+	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %v", err)
+	}
+
+	// 设置请求头
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer sk-5tHfhxVl47DHljvkPfDBxF8PBQ0nCIGd ")
+
+	// 发送请求
+	client := &http.Client{Timeout: 60 * time.Second}
+	httpResp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to send request: %v", err)
+	}
+	defer httpResp.Body.Close()
+
+	// 检查HTTP状态码
+	if httpResp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(httpResp.Body)
+		return nil, fmt.Errorf("API request failed with status %d: %s", httpResp.StatusCode, string(respBody))
+	}
+
+	// 解析响应
+	var apiResp ImageGenerateResponse
+	if err := json.NewDecoder(httpResp.Body).Decode(&apiResp); err != nil {
+		return nil, fmt.Errorf("failed to decode response: %v", err)
+	}
+
+	// 提取图片URL
+	if len(apiResp.Data) == 0 || apiResp.Data[0].URL == "" {
+		return nil, fmt.Errorf("no image URL in response")
+	}
+
+	imageResultURL := apiResp.Data[0].URL
+	fmt.Printf("✅ 图片生成成功！URL: %s\n", imageResultURL)
+
+	// 返回图片URL
+	return map[string]interface{}{
+		"image_url": imageResultURL,
+		"prompt":    query,
+		"mode":      map[bool]string{true: "图生图", false: "文生图"}[imageURL != ""],
+	}, nil
 }
 
 // 简历相关工具实现函数
