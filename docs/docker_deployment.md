@@ -52,13 +52,13 @@ voicecloud:
 
 ```bash
 # 构建并启动容器
-docker-compose up -d
+docker compose up -d
 
 # 查看日志
-docker-compose logs -f
+docker compose logs -f
 
 # 查看服务状态
-docker-compose ps
+docker compose ps
 ```
 
 #### 配置方式2：使用环境变量（适合生产环境）
@@ -75,7 +75,7 @@ VOICECLOUD_API_KEY=your-voicecloud-api-key-here
 EOF
 ```
 
-2. **修改docker-compose.yml**
+2. **修改docker compose.yml**
 
 取消注释 `environment` 部分：
 ```yaml
@@ -90,7 +90,7 @@ services:
 3. **启动服务**
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
 #### 通用操作
@@ -109,13 +109,13 @@ curl http://localhost:8080/v1/models
 
 ```bash
 # 停止容器
-docker-compose stop
+docker compose stop
 
 # 停止并删除容器
-docker-compose down
+docker compose down
 
 # 停止并删除容器和卷
-docker-compose down -v
+docker compose down -v
 ```
 
 ### 方法二：直接使用Docker
@@ -275,7 +275,7 @@ ports:
 
 ### 资源限制
 
-在`docker-compose.yml`中配置资源限制：
+在`docker compose.yml`中配置资源限制：
 
 ```yaml
 deploy:
@@ -332,10 +332,10 @@ docker inspect --format='{{range .State.Health.Log}}{{.Output}}{{end}}' agent-cl
 
 ```bash
 # 开发环境
-docker-compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+docker compose -f docker compose.yml -f docker compose.dev.yml up -d
 
 # 生产环境
-docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+docker compose -f docker compose.yml -f docker compose.prod.yml up -d
 ```
 
 ### 网络配置
@@ -414,7 +414,7 @@ $ docker logs agent-client
 **解决方案**：
 项目已配置动态用户运行，自动适配当前环境：
 ```yaml
-# docker-compose.yml
+# docker compose.yml
 user: "${UID:-1000}:${GID:-1000}"
 ```
 
@@ -427,7 +427,7 @@ chmod -R 777 logs/
 sudo chown -R $(id -u):$(id -g) logs/
 
 # 方式3：以root用户运行（不推荐）
-# 在docker-compose.yml中注释掉 user 配置
+# 在docker compose.yml中注释掉 user 配置
 ```
 
 **3. 容器启动失败**
@@ -480,7 +480,7 @@ docker compose up -d
 
 如果看到 `version is obsolete` 警告，这是正常的：
 ```
-WARN[0000] /data/agent_client/docker-compose.yml: `version` is obsolete
+WARN[0000] /data/agent_client/docker compose.yml: `version` is obsolete
 ```
 
 Docker Compose V2 不再需要 version 字段，项目已移除此字段。
@@ -522,10 +522,10 @@ Docker Compose V2 不再需要 version 字段，项目已移除此字段。
 git pull
 
 # 重新构建镜像
-docker-compose build
+docker compose build
 
 # 重启服务
-docker-compose up -d
+docker compose up -d
 ```
 
 ### 清理资源
