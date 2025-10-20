@@ -179,7 +179,8 @@ tools:
   enabled_groups:
     - basic      # 基础工具：日期获取、文本润色、文本缩写、文本续写、文本扩写、翻译
     - resume     # 简历处理：评分、建议、优化、面试、生成、全局润色
-    - email      # 邮件处理：邮件生成、邮件优化
+    - email      # 邮件处理：邮件生成、邮件扩写、邮件缩写、邮件润色
+    - document   # 文书写作：文书生成、文书扩写、文书缩写、文书润色
     - writing    # 通用写作：文章写作
     # - test     # 测试工具：工具依赖链测试
     # - all      # 启用所有工具
@@ -216,12 +217,13 @@ localRegistry := tools.NewLocalToolRegistry(cfg.VoiceCloud, cfg.Tools.EnabledGro
 
 #### 工具分组配置
 
-**功能说明**: 本地工具按功能分为5个工具组，通过配置灵活控制启用哪些工具
+**功能说明**: 本地工具按功能分为6个工具组，通过配置灵活控制启用哪些工具
 
 **工具组列表**:
 - `basic` (7个): 获取当前日期、文本润色、文本缩写、文本续写、文本扩写、中英文翻译、AI图片生成
 - `resume` (7个): 简历综合评分、简历建议、简历优化、简历模拟面试、简历生成、简历全局润色
-- `email` (2个): 邮件生成、邮件修改优化
+- `email` (4个): 邮件生成、邮件扩写、邮件缩写、邮件润色
+- `document` (4个): 文书生成、文书扩写、文书缩写、文书润色
 - `writing` (1个): 文章写作
 - `test` (3个): 工具依赖链测试工具
 - `all`: 特殊标记，启用所有工具
@@ -246,6 +248,7 @@ localRegistry := tools.NewLocalToolRegistry(cfg.VoiceCloud, cfg.Tools.EnabledGro
 **助手类型映射**:
 - `basic + resume` → 简历优化助手 (`prompt/resume_assistant.md`)
 - `basic + email` → 邮件助手 (`prompt/email_assistant.md`)
+- `basic + document` → 文书助手 (`prompt/document_assistant.md`)
 - `basic + writing` → 写作助手 (`prompt/writing_assistant.md`)
 - `basic` 或多组合 → 通用助手 (`prompt/general_assistant.md`)
 
@@ -422,7 +425,7 @@ func executeToolCall(...) {
 ### 1. 本地工具集成
 
 
-#### 20个内置工具
+#### 26个内置工具
 
 **基础工具 (7个)**:
 - `get_current_date` - 获取当前日期（支持多种格式）
@@ -445,9 +448,25 @@ func executeToolCall(...) {
 - `resume_generate` - 简历生成
 - `resume_global_polish` - 简历全局润色
 
-**邮件处理 (2个 - VoiceCloud API)**:
-- `email_generate` - 邮件生成
-- `email_optimize` - 邮件修改优化
+**邮件处理 (4个 - VoiceCloud API)**:
+- `email_generate` - 邮件生成（支持用户输入和参考内容）
+  - 参数：`user_input`（必需）、`reference_content`（可选，可以是搜索结果或PDF解析内容）
+- `email_expand` - 邮件扩写（将选中内容扩写得更详细）
+  - 参数：`original_content`（划词内容）、`user_input`（扩写要求）、`full_context`（全文）、`reference_content`（可选）
+- `email_summarize` - 邮件缩写（将选中内容缩写得更简洁）
+  - 参数：`original_content`（划词内容）、`user_input`（缩写要求）、`full_context`（全文）、`reference_content`（可选）
+- `email_polish` - 邮件润色（优化选中内容的表达质量）
+  - 参数：`original_content`（划词内容）、`user_input`（润色要求）、`full_context`（全文）、`reference_content`（可选）
+
+**文书写作 (4个 - VoiceCloud API)**:
+- `document_generate` - 文书生成（支持用户输入和参考内容）
+  - 参数：`user_input`（必需）、`reference_content`（可选，可以是搜索结果或PDF解析内容）
+- `document_expand` - 文书扩写（将选中内容扩写得更详细）
+  - 参数：`original_content`（划词内容）、`user_input`（扩写要求）、`full_context`（全文）、`reference_content`（可选）
+- `document_summarize` - 文书缩写（将选中内容缩写得更简洁）
+  - 参数：`original_content`（划词内容）、`user_input`（缩写要求）、`full_context`（全文）、`reference_content`（可选）
+- `document_polish` - 文书润色（优化选中内容的表达质量）
+  - 参数：`original_content`（划词内容）、`user_input`（润色要求）、`full_context`（全文）、`reference_content`（可选）
 
 **通用写作 (1个 - VoiceCloud API)**:
 - `article_write` - 文章写作
@@ -947,6 +966,101 @@ agent_client/
 
 **结论**: 企业级并发能力
 
+#### 邮件工具完善 (10月)
+
+**背景**: 邮件助手工具需要支持更丰富的编辑场景，包括内容扩写、缩写和润色
+
+**实现内容**:
+1. **工具数量扩展**: 从2个扩展到4个
+   - 保留：`email_generate`（邮件生成）
+   - 新增：`email_expand`（邮件扩写）
+   - 新增：`email_summarize`（邮件缩写）
+   - 新增：`email_polish`（邮件润色）
+
+2. **参数结构优化**:
+   - `email_generate`:
+     - `user_input`（用户输入，必需）
+     - `reference_content`（参考信息，可选）
+   - `email_expand/summarize/polish`:
+     - `original_content`（划词内容，必需）
+     - `user_input`（用户要求，必需）
+     - `full_context`（全文内容，必需）
+     - `reference_content`（参考信息，可选）
+
+3. **API集成**: 基于VoiceCloud API的4个专用prompt
+   - 邮件生成: `1978751460996456449`
+   - 邮件扩写: `1978751736499314689`
+   - 邮件缩写: `1978752202230636546`
+   - 邮件润色: `1978752497941651458`
+
+4. **场景支持**:
+   - 支持划词选择场景（扩写/缩写/润色）
+   - 支持参考信息注入（搜索结果、PDF解析内容）
+   - 支持全文上下文理解
+
+**实现位置**:
+- 工具定义: `internal/tools/local_tools.go:425-538`
+- 工具实现: `internal/tools/local_tools.go:1421-1637`
+
+**技术特点**:
+- 流式输出支持
+- 统一的参数验证
+- 完整的错误处理
+- 与现有工具架构无缝集成
+
+#### 文书工具扩展 (10月)
+
+**背景**: 增加文书写作场景支持，为办公场景提供专业的文书处理能力
+
+**实现内容**:
+1. **新增工具组**: 新建`document`工具组，包含4个工具
+   - `document_generate`（文书生成）
+   - `document_expand`（文书扩写）
+   - `document_summarize`（文书缩写）
+   - `document_polish`（文书润色）
+
+2. **参数结构**（与邮件工具一致）:
+   - `document_generate`:
+     - `user_input`（用户输入，必需）
+     - `reference_content`（参考信息，可选）
+   - `document_expand/summarize/polish`:
+     - `original_content`（划词内容，必需）
+     - `user_input`（用户要求，必需）
+     - `full_context`（全文内容，必需）
+     - `reference_content`（参考信息，可选）
+
+3. **API集成**: 基于VoiceCloud API的4个专用prompt
+   - 文书生成: `1978746258855731202`
+   - 文书扩写: `1978746738637971457`
+   - 文书缩写: `1978747188229611522`
+   - 文书润色: `1978747411492413441`
+
+4. **场景支持**:
+   - 办公文书：通知、公告、报告等
+   - 支持划词选择场景（扩写/缩写/润色）
+   - 支持参考信息注入（搜索结果、PDF解析内容）
+   - 支持全文上下文理解
+
+**实现位置**:
+- 工具定义: `internal/tools/local_tools.go:567-680`
+- 工具实现: `internal/tools/local_tools.go:1792-2010`
+
+**技术特点**:
+- 与邮件工具保持一致的接口设计
+- 流式输出支持
+- 统一的参数验证
+- 完整的错误处理
+- 工具总数从22个增加到26个
+
+**配置支持**:
+- 新增助手类型：`basic + document` → 文书助手 (`prompt/document_assistant.md`)
+- 配置示例：`enabled_groups: [basic, document]`
+- Prompt文件：专门针对公文、办公文书、正式文件等场景
+  - 支持官方文档（通知、报告、决定、意见、通报）
+  - 支持商务文书（方案、合同、总结、申请、函）
+  - 支持行政文书（会议纪要、备忘录、说明、规章制度）
+  - 强调正式语言、标准格式、专业表达
+
 ---
 
 ## 项目当前状态
@@ -954,7 +1068,7 @@ agent_client/
 ### 核心组件（2025年10月）
 
 1. **OpenAI兼容HTTP服务器** （可配置端口，默认8080）
-2. **20个本地工具** （7基础 + 7简历 + 2邮件 + 1写作 + 3测试）
+2. **26个本地工具** （7基础 + 7简历 + 4邮件 + 4文书 + 1写作 + 3测试）
 3. **MCP外部工具** （HTTP/WS/SSE/Stdio）
 4. **并发工具执行系统** ⭐
 5. **通用类型包架构**
@@ -989,10 +1103,11 @@ agent_client/
 
 ### 工具生态
 
-**本地工具 (20个)**:
+**本地工具 (26个)**:
 - **基础 (7)**: 日期获取、文本润色、文本缩写、文本续写、文本扩写、中英文翻译、AI图片生成
 - **简历 (7)**: 评分、建议、优化、面试、生成、全局润色
-- **邮件 (2)**: 邮件生成、邮件优化
+- **邮件 (4)**: 邮件生成、邮件扩写、邮件缩写、邮件润色
+- **文书 (4)**: 文书生成、文书扩写、文书缩写、文书润色
 - **写作 (1)**: 文章写作
 - **测试 (3)**: step1/2/3依赖链
 

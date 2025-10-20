@@ -76,10 +76,11 @@ agent_client/
 
 **本地工具集成**:
 - `internal/tools/local_tools.go`中的`LocalToolRegistry`管理本地工具注册表
-- 内置多个本地工具，按功能分为5个工具组：
+- 内置多个本地工具，按功能分为6个工具组：
   - **basic组**（7个）：获取当前日期、文本润色、文本缩写、文本续写、文本扩写、中英文翻译、AI图片生成
   - **resume组**（7个）：简历综合评分、简历建议、简历优化、简历模拟面试、简历生成、简历全局润色
-  - **email组**（2个）：邮件生成、邮件修改优化
+  - **email组**（4个）：邮件生成、邮件扩写、邮件缩写、邮件润色
+  - **document组**（4个）：文书生成、文书扩写、文书缩写、文书润色
   - **writing组**（1个）：文章写作
   - **test组**（3个）：工具依赖链测试工具（tool_step1_get_user_info、tool_step2_process_info、tool_step3_combine_results）
 - **AI图片生成工具**（`image_generate`）：
@@ -88,8 +89,8 @@ agent_client/
   - 可选参数：`image_url`（参考图片URL，提供时使用图生图模式）
   - 返回生成的图片URL，图片尺寸为1024x1024
 - **工具分组配置**：通过`config.yaml`中的`tools.enabled_groups`配置启用的工具组
-  - 支持分组：`basic`、`resume`、`email`、`writing`、`test`、`all`（启用所有工具）
-  - 可以组合多个分组，例如：`[basic, resume, email]`
+  - 支持分组：`basic`、`resume`、`email`、`document`、`writing`、`test`、`all`（启用所有工具）
+  - 可以组合多个分组，例如：`[basic, resume, email, document]`
   - 只影响本地工具注册，MCP工具仍由其自身的`enabled`字段控制
 - **动态System Prompt**：根据工具组配置自动选择对应的助手类型（配置驱动，可扩展）
   - **选择策略**：
@@ -101,6 +102,7 @@ agent_client/
   - **现有助手类型**：
     - `basic + resume` → 简历优化助手 (`resume_assistant.md`)
     - `basic + email` → 邮件助手 (`email_assistant.md`)
+    - `basic + document` → 文书助手 (`document_assistant.md`)
     - `basic + writing` → 写作助手 (`writing_assistant.md`)
     - `basic` 或多个分组组合 → 通用助手 (`general_assistant.md`)
   - **扩展新助手**：只需创建 `prompt/{新分组名}_assistant.md` 文件，无需修改代码
@@ -446,10 +448,11 @@ VERSION=1.0.0
 
 ### 工具集成特性
 - 同时支持MCP外部工具和本地内置工具
-- 19个内置工具，按功能分为5个分组：
-  - **basic组**（6个）：日期获取、文本润色、文本缩写、文本续写、文本扩写、中英文翻译
+- 26个内置工具，按功能分为6个分组：
+  - **basic组**（7个）：日期获取、文本润色、文本缩写、文本续写、文本扩写、中英文翻译、AI图片生成
   - **resume组**（7个）：简历评分、简历建议、简历优化、简历面试、简历生成、简历全局润色
-  - **email组**（2个）：邮件生成、邮件优化
+  - **email组**（4个）：邮件生成、邮件扩写、邮件缩写、邮件润色
+  - **document组**（4个）：文书生成、文书扩写、文书缩写、文书润色
   - **writing组**（1个）：文章写作
   - **test组**（3个）：工具依赖链测试
 - 所有智能工具集成VoiceCloud API，支持实时流式输出

@@ -349,6 +349,510 @@ networks:
       name: my-existing-network
 ```
 
+## 镜像迁移部署（宝宝巴士级教程）
+
+这个章节专门为新手准备，教你如何把已经构建好的Docker镜像从一台机器部署到另一台机器。
+
+### 📝 场景说明
+
+假设你有两台机器：
+- **机器A（开发机）**：已经构建好了 `agent-client:latest` 镜像
+- **机器B（生产服务器）**：需要部署这个镜像
+
+你想把机器A的镜像搬到机器B上运行。
+
+### ✅ 前置检查
+
+在开始之前，先确认两台机器的环境：
+
+**机器A（开发机）- 确认镜像存在**
+```bash
+# 查看已有的镜像
+docker images | grep agent-client
+
+# 输出示例：
+# agent-client   latest   abc123def456   2 hours ago   45.2MB
+```
+
+**机器B（生产服务器）- 确认Docker已安装**
+```bash
+# 检查Docker版本
+docker --version
+
+# 输出示例：
+# Docker version 20.10.21, build baeda1f
+
+# 如果没有安装Docker，先安装（CentOS示例）
+sudo yum install -y docker-ce docker-ce-cli containerd.io
+sudo systemctl start docker
+sudo systemctl enable docker
+```
+
+### 🎯 步骤一：在机器A导出镜像
+
+在机器A（开发机）上，把镜像保存成一个文件：
+
+```bash
+# 1. 查看镜像完整信息
+docker images agent-client:latest
+
+# 2. 导出镜像为tar文件（这一步需要等待，镜像越大越慢）
+docker save -o agent-client.tar agent-client:latest
+
+# 3. 查看导出的文件
+ls -lh agent-client.tar
+
+# 输出示例：
+# -rw------- 1 user user 43M Oct 20 10:30 agent-client.tar
+
+# 4. （可选）压缩镜像文件，节省传输时间
+gzip agent-client.tar
+
+# 压缩后文件名变为：agent-client.tar.gz
+ls -lh agent-client.tar.gz
+
+# 输出示例：
+# -rw------- 1 user user 15M Oct 20 10:31 agent-client.tar.gz
+```
+
+**解释**：
+- `docker save`：把镜像保存成tar归档文件
+- `-o agent-client.tar`：指定输出文件名
+- `gzip`：压缩文件，可以减少70%左右的大小，加快传输
+
+### 🚀 步骤二：传输镜像到机器B
+
+现在把 `agent-client.tar.gz` 从机器A传到机器B，有三种方法：
+
+#### 方法1：使用scp（最常用）
+
+在**机器A**上执行：
+
+```bash
+# 假设机器B的IP是 192.168.1.100，用户名是 root
+scp agent-client.tar.gz root@192.168.1.100:/root/
+
+# 会提示输入机器B的密码，输入后开始传输
+# 输出示例：
+# agent-client.tar.gz     100%   15MB  5.0MB/s   00:03
+```
+
+#### 方法2：使用U盘或网盘（离线方式）
+
+如果两台机器网络不通：
+
+```bash
+# 1. 把文件复制到U盘
+cp agent-client.tar.gz /media/usb/
+
+# 2. 把U盘插到机器B上
+# 3. 在机器B上复制文件
+cp /media/usb/agent-client.tar.gz /root/
+```
+
+#### 方法3：使用Docker Hub或私有仓库（推荐生产环境）
+
+```bash
+# 在机器A上推送到仓库
+docker tag agent-client:latest your-registry.com/agent-client:latest
+docker push your-registry.com/agent-client:latest
+
+# 在机器B上拉取
+docker pull your-registry.com/agent-client:latest
+```
+
+**本教程继续使用方法1（scp传输）**
+
+### 📦 步骤三：在机器B导入镜像
+
+现在切换到**机器B（生产服务器）**操作：
+
+```bash
+# 1. 确认文件已传输到机器B
+ls -lh /root/agent-client.tar.gz
+
+# 输出示例：
+# -rw------- 1 root root 15M Oct 20 10:35 agent-client.tar.gz
+
+# 2. 解压镜像文件（如果你压缩了的话）
+gunzip agent-client.tar.gz
+
+# 解压后变回：agent-client.tar
+ls -lh agent-client.tar
+
+# 3. 导入镜像到Docker（这一步需要等待）
+docker load -i agent-client.tar
+
+# 输出示例：
+# Loaded image: agent-client:latest
+
+# 4. 验证镜像已导入
+docker images | grep agent-client
+
+# 输出示例：
+# agent-client   latest   abc123def456   2 hours ago   45.2MB
+
+# 5. （可选）删除tar文件，节省空间
+rm -f agent-client.tar
+```
+
+**解释**：
+- `gunzip`：解压gzip文件
+- `docker load -i`：从tar文件导入镜像到Docker
+- `-i agent-client.tar`：指定输入文件
+
+### 📁 步骤四：准备运行环境
+
+在**机器B**上准备项目运行需要的文件和目录：
+
+```bash
+# 1. 创建项目目录
+mkdir -p /app/agent_client
+cd /app/agent_client
+
+# 2. 创建必需的目录
+mkdir -p logs
+mkdir -p prompt
+
+# 3. 创建配置文件
+cat > config.yaml <<EOF
+server:
+  port: "8080"
+  host: "0.0.0.0"
+  model_name: "agent-local"
+
+openai:
+  api_key: "your-openai-api-key"        # 改成你的真实密钥
+  base_url: "https://imodel.xfinfr.com/api/v1"
+  model: "deepseek-v3-0324"
+  max_rounds: 60
+
+voicecloud:
+  api_key: "your-voicecloud-api-key"    # 改成你的真实密钥
+  base_url: "https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt"
+  timeout: 30
+
+tools:
+  enabled_groups:
+    - basic
+    - resume
+    - email
+    - document
+    - writing
+
+logger:
+  level: "INFO"
+  dir: "./logs"
+EOF
+
+# 4. 验证配置文件创建成功
+cat config.yaml
+
+# 5. 从机器A复制prompt文件（重要！）
+# 方式1：如果机器A和机器B网络互通
+scp -r user@机器A的IP:/data/agent_client/prompt/* /app/agent_client/prompt/
+
+# 方式2：如果无法直接传输，手动创建关键prompt文件
+# 创建通用助手prompt（最基础的，必须有）
+cat > prompt/general_assistant.md <<'EOF'
+You are a helpful AI assistant...
+（这里应该包含完整的prompt内容）
+EOF
+
+# 6. 验证目录结构
+tree /app/agent_client
+
+# 输出示例：
+# /app/agent_client/
+# ├── config.yaml
+# ├── logs/
+# └── prompt/
+#     ├── general_assistant.md
+#     ├── email_assistant.md
+#     ├── document_assistant.md
+#     └── ...
+```
+
+**重要提示**：
+- `config.yaml` 必须配置正确的API密钥
+- `prompt/` 目录必须包含至少一个 `general_assistant.md` 文件
+- `logs/` 目录需要有写入权限
+
+### 🚢 步骤五：启动容器
+
+所有准备工作完成，现在启动容器：
+
+```bash
+# 确保在项目目录下
+cd /app/agent_client
+
+# 启动容器（使用详细参数，便于理解）
+docker run -d \
+  --name agent-client \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  -v $(pwd)/config.yaml:/app/config.yaml:ro \
+  -v $(pwd)/logs:/app/logs \
+  -v $(pwd)/prompt:/app/prompt:ro \
+  agent-client:latest
+
+# 输出示例（容器ID）：
+# 3f8a9b2c1d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1
+```
+
+**参数详解**：
+- `-d`：后台运行（detached模式）
+- `--name agent-client`：给容器起个名字，方便管理
+- `--restart unless-stopped`：容器退出后自动重启（除非手动停止）
+- `-p 8080:8080`：端口映射，宿主机8080 → 容器8080
+- `-v $(pwd)/config.yaml:/app/config.yaml:ro`：挂载配置文件（只读）
+- `-v $(pwd)/logs:/app/logs`：挂载日志目录（可读写）
+- `-v $(pwd)/prompt:/app/prompt:ro`：挂载prompt目录（只读）
+- `agent-client:latest`：使用的镜像名称
+
+### ✅ 步骤六：验证服务
+
+容器启动后，验证服务是否正常运行：
+
+```bash
+# 1. 查看容器状态（应该是 Up）
+docker ps | grep agent-client
+
+# 输出示例：
+# 3f8a9b2c1d5e   agent-client:latest   "./agent_client"   10 seconds ago   Up 8 seconds   0.0.0.0:8080->8080/tcp   agent-client
+
+# 2. 查看容器启动日志（检查是否有错误）
+docker logs agent-client
+
+# 输出示例（正常情况）：
+# 2025/10/20 10:40:00 [INFO] 配置加载成功
+# 2025/10/20 10:40:00 [INFO] 日志系统初始化成功
+# 2025/10/20 10:40:00 [INFO] 本地工具注册完成：26个工具
+# 2025/10/20 10:40:00 [INFO] HTTP服务器启动在 0.0.0.0:8080
+
+# 3. 健康检查
+curl http://localhost:8080/health
+
+# 输出示例：
+# {"status":"ok","timestamp":"2025-10-20T10:40:30Z"}
+
+# 4. 查看可用模型
+curl http://localhost:8080/v1/models
+
+# 输出示例：
+# {"data":[{"id":"agent-local","object":"model","created":1697788800,"owned_by":"iflytek"}]}
+
+# 5. 测试聊天功能（简单测试）
+curl -X POST http://localhost:8080/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "agent-local",
+    "messages": [{"role": "user", "content": "你好"}],
+    "stream": false
+  }'
+
+# 输出示例：
+# {"choices":[{"message":{"role":"assistant","content":"你好！我是AI助手..."},...}]}
+```
+
+**如果看到上面的输出，恭喜！部署成功！** 🎉
+
+### 🎊 步骤七：设置开机自启动（可选）
+
+让服务在服务器重启后自动启动：
+
+```bash
+# 方法已经设置了：启动容器时使用了 --restart unless-stopped
+# 验证重启策略
+docker inspect agent-client | grep -A 3 RestartPolicy
+
+# 输出示例：
+# "RestartPolicy": {
+#     "Name": "unless-stopped",
+#     "MaximumRetryCount": 0
+# },
+
+# 确保Docker服务开机自启
+sudo systemctl enable docker
+```
+
+### 🛠️ 常用管理命令
+
+部署完成后，这些命令会经常用到：
+
+```bash
+# 查看容器状态
+docker ps -a | grep agent-client
+
+# 查看实时日志
+docker logs -f agent-client
+
+# 重启容器
+docker restart agent-client
+
+# 停止容器
+docker stop agent-client
+
+# 启动容器
+docker start agent-client
+
+# 删除容器（会丢失数据，谨慎！）
+docker rm -f agent-client
+
+# 进入容器调试
+docker exec -it agent-client sh
+```
+
+### ❌ 常见问题解决
+
+#### 问题1：容器启动失败，一直重启
+
+**排查步骤**：
+
+```bash
+# 查看容器日志
+docker logs agent-client
+
+# 常见错误及解决方法：
+# 错误1: "open /app/config.yaml: no such file or directory"
+# 原因：配置文件不存在
+# 解决：检查 config.yaml 是否在当前目录，路径是否正确
+
+# 错误2: "permission denied"
+# 原因：日志目录没有写入权限
+# 解决：chmod 777 logs/
+
+# 错误3: "API key is required"
+# 原因：配置文件中API密钥未填写
+# 解决：编辑 config.yaml，填入正确的API密钥
+```
+
+#### 问题2：端口被占用
+
+```bash
+# 检查端口占用
+netstat -tulpn | grep 8080
+
+# 或使用
+lsof -i :8080
+
+# 解决方法1：停止占用端口的程序
+# 解决方法2：使用其他端口
+docker run ... -p 9000:8080 ...  # 使用9000端口
+```
+
+#### 问题3：无法访问服务
+
+```bash
+# 检查防火墙
+sudo firewall-cmd --list-ports
+
+# 开放端口
+sudo firewall-cmd --permanent --add-port=8080/tcp
+sudo firewall-cmd --reload
+
+# 检查容器网络
+docker inspect agent-client | grep IPAddress
+```
+
+#### 问题4：prompt文件缺失
+
+```bash
+# 容器日志显示：prompt file not found
+
+# 解决：从机器A复制完整的prompt目录
+# 或者手动创建所需的prompt文件
+ls -la prompt/
+
+# 至少需要 general_assistant.md
+```
+
+### 📋 完整命令清单（复制粘贴版）
+
+如果你想快速部署，直接复制下面的命令块（记得修改配置）：
+
+```bash
+# === 机器B上的完整部署流程 ===
+
+# 1. 创建目录结构
+mkdir -p /app/agent_client/{logs,prompt}
+cd /app/agent_client
+
+# 2. 导入镜像（假设agent-client.tar已传输到当前目录）
+docker load -i agent-client.tar
+
+# 3. 创建配置文件（请修改API密钥！）
+cat > config.yaml <<EOF
+server:
+  port: "8080"
+  host: "0.0.0.0"
+  model_name: "agent-local"
+
+openai:
+  api_key: "修改为你的真实密钥"
+  base_url: "https://imodel.xfinfr.com/api/v1"
+  model: "deepseek-v3-0324"
+  max_rounds: 60
+
+voicecloud:
+  api_key: "修改为你的真实密钥"
+  base_url: "https://ossptest.voicecloud.cn/imodel-api/api/v2/prompt"
+  timeout: 30
+
+tools:
+  enabled_groups:
+    - basic
+    - resume
+    - email
+    - document
+    - writing
+
+logger:
+  level: "INFO"
+  dir: "./logs"
+EOF
+
+# 4. 设置日志目录权限
+chmod 777 logs/
+
+# 5. 启动容器
+docker run -d \
+  --name agent-client \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  -v $(pwd)/config.yaml:/app/config.yaml:ro \
+  -v $(pwd)/logs:/app/logs \
+  -v $(pwd)/prompt:/app/prompt:ro \
+  agent-client:latest
+
+# 6. 验证服务
+sleep 3
+docker ps | grep agent-client
+curl http://localhost:8080/health
+
+# 7. 查看日志（Ctrl+C 退出）
+docker logs -f agent-client
+```
+
+### 🎓 总结
+
+你已经学会了：
+- ✅ 如何导出Docker镜像
+- ✅ 如何传输镜像到另一台机器
+- ✅ 如何导入并运行镜像
+- ✅ 如何配置和验证服务
+- ✅ 如何排查常见问题
+
+**关键要点**：
+1. **镜像迁移**：机器A用 `docker save`，机器B用 `docker load`
+2. **配置准备**：必须有 `config.yaml`、`logs/`、`prompt/` 三样东西
+3. **验证步骤**：启动后务必检查日志和健康接口
+4. **权限问题**：logs 目录要有写入权限（`chmod 777`）
+
+如果遇到问题，先查看 `docker logs agent-client` 日志！
+
+---
+
 ## 故障排查
 
 ### 查看容器状态

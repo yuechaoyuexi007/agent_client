@@ -120,11 +120,18 @@ func (r *LocalToolRegistry) registerBuiltinTools() {
 		r.registerWritingTools()
 	}
 
+	// ========== document 分组 ==========
+	if r.isGroupEnabled("document") {
+		r.registerDocumentTools()
+	}
+
 	// ========== test 分组 ==========
 	if r.isGroupEnabled("test") {
 		r.registerTestTools()
 	}
 }
+
+// ###################  工具注册 ####################
 
 // registerBasicTools 注册基础工具
 func (r *LocalToolRegistry) registerBasicTools() {
@@ -424,47 +431,116 @@ func (r *LocalToolRegistry) registerResumeTools() {
 
 // registerEmailTools 注册邮件处理工具
 func (r *LocalToolRegistry) registerEmailTools() {
-	// 邮件生成工具
+	// 邮件助手-生成
 	r.RegisterTool(&LocalTool{
 		Name:        "email_generate",
-		Description: "邮件生成工具，根据用户输入生成邮件内容",
+		Description: "邮件生成工具，根据用户输入和参考信息生成邮件内容",
 		Parameters: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
-				"query": map[string]interface{}{
+				"user_input": map[string]interface{}{
 					"type":        "string",
 					"description": "用户输入的邮件生成需求，包括邮件主题、收件人、目的等信息",
 				},
+				"reference_content": map[string]interface{}{
+					"type":        "string",
+					"description": "参考信息，可以是搜索结果或PDF解析内容，没有时传入空字符串",
+					"default":     "",
+				},
 			},
-			"required": []string{"query"},
+			"required": []string{"user_input"},
 		},
 		Function: emailGenerate,
 	})
 
-	// 邮件修改优化工具
+	// 邮件助手-扩写
 	r.RegisterTool(&LocalTool{
-		Name:        "email_optimize",
-		Description: "邮件修改优化工具，根据邮件完整内容、选中内容和用户的优化要求进行修改优化",
+		Name:        "email_expand",
+		Description: "邮件扩写工具，将选中的邮件内容进行扩写，使其更详细丰富",
 		Parameters: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
-				"email": map[string]interface{}{
+				"original_content": map[string]interface{}{
 					"type":        "string",
-					"description": "邮件完整内容",
+					"description": "需要扩写的内容（划词内容）",
 				},
-				"selected": map[string]interface{}{
+				"user_input": map[string]interface{}{
 					"type":        "string",
-					"description": "邮件选中的内容，如果没有选中则传入空字符串",
+					"description": "用户输入的扩写要求",
+				},
+				"full_context": map[string]interface{}{
+					"type":        "string",
+					"description": "邮件全文内容",
+				},
+				"reference_content": map[string]interface{}{
+					"type":        "string",
+					"description": "参考信息，可以是搜索结果或PDF解析内容，没有时传入空字符串",
 					"default":     "",
 				},
-				"requirement": map[string]interface{}{
+			},
+			"required": []string{"original_content", "user_input", "full_context"},
+		},
+		Function: emailExpand,
+	})
+
+	// 邮件助手-缩写
+	r.RegisterTool(&LocalTool{
+		Name:        "email_summarize",
+		Description: "邮件缩写工具，将选中的邮件内容进行缩写，使其更简洁",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"original_content": map[string]interface{}{
 					"type":        "string",
-					"description": "用户输入的优化修改要求",
+					"description": "需要缩写的内容（划词内容）",
+				},
+				"user_input": map[string]interface{}{
+					"type":        "string",
+					"description": "用户输入的缩写要求",
+				},
+				"full_context": map[string]interface{}{
+					"type":        "string",
+					"description": "邮件全文内容",
+				},
+				"reference_content": map[string]interface{}{
+					"type":        "string",
+					"description": "参考信息，可以是搜索结果或PDF解析内容，没有时传入空字符串",
+					"default":     "",
 				},
 			},
-			"required": []string{"email", "requirement"},
+			"required": []string{"original_content", "user_input", "full_context"},
 		},
-		Function: emailOptimize,
+		Function: emailSummarize,
+	})
+
+	// 邮件助手-润色
+	r.RegisterTool(&LocalTool{
+		Name:        "email_polish",
+		Description: "邮件润色工具，对选中的邮件内容进行润色优化，提升表达质量",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"original_content": map[string]interface{}{
+					"type":        "string",
+					"description": "需要润色的内容（划词内容）",
+				},
+				"user_input": map[string]interface{}{
+					"type":        "string",
+					"description": "用户输入的润色要求",
+				},
+				"full_context": map[string]interface{}{
+					"type":        "string",
+					"description": "邮件全文内容",
+				},
+				"reference_content": map[string]interface{}{
+					"type":        "string",
+					"description": "参考信息，可以是搜索结果或PDF解析内容，没有时传入空字符串",
+					"default":     "",
+				},
+			},
+			"required": []string{"original_content", "user_input", "full_context"},
+		},
+		Function: emailPolish,
 	})
 }
 
@@ -485,6 +561,121 @@ func (r *LocalToolRegistry) registerWritingTools() {
 			"required": []string{"query"},
 		},
 		Function: articleWrite,
+	})
+}
+
+// registerDocumentTools 注册文书写作工具
+func (r *LocalToolRegistry) registerDocumentTools() {
+	// 文书助手-生成
+	r.RegisterTool(&LocalTool{
+		Name:        "document_generate",
+		Description: "文书生成工具，根据用户输入和参考信息生成文书内容",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"user_input": map[string]interface{}{
+					"type":        "string",
+					"description": "用户输入的文书生成需求，包括文书类型、目的、要点等信息",
+				},
+				"reference_content": map[string]interface{}{
+					"type":        "string",
+					"description": "参考信息，可以是搜索结果或PDF解析内容，没有时传入空字符串",
+					"default":     "",
+				},
+			},
+			"required": []string{"user_input"},
+		},
+		Function: documentGenerate,
+	})
+
+	// 文书助手-扩写
+	r.RegisterTool(&LocalTool{
+		Name:        "document_expand",
+		Description: "文书扩写工具，将选中的文书内容进行扩写，使其更详细丰富",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"original_content": map[string]interface{}{
+					"type":        "string",
+					"description": "需要扩写的内容（划词内容）",
+				},
+				"user_input": map[string]interface{}{
+					"type":        "string",
+					"description": "用户输入的扩写要求",
+				},
+				"full_context": map[string]interface{}{
+					"type":        "string",
+					"description": "文书全文内容",
+				},
+				"reference_content": map[string]interface{}{
+					"type":        "string",
+					"description": "参考信息，可以是搜索结果或PDF解析内容，没有时传入空字符串",
+					"default":     "",
+				},
+			},
+			"required": []string{"original_content", "user_input", "full_context"},
+		},
+		Function: documentExpand,
+	})
+
+	// 文书助手-缩写
+	r.RegisterTool(&LocalTool{
+		Name:        "document_summarize",
+		Description: "文书缩写工具，将选中的文书内容进行缩写，使其更简洁",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"original_content": map[string]interface{}{
+					"type":        "string",
+					"description": "需要缩写的内容（划词内容）",
+				},
+				"user_input": map[string]interface{}{
+					"type":        "string",
+					"description": "用户输入的缩写要求",
+				},
+				"full_context": map[string]interface{}{
+					"type":        "string",
+					"description": "文书全文内容",
+				},
+				"reference_content": map[string]interface{}{
+					"type":        "string",
+					"description": "参考信息，可以是搜索结果或PDF解析内容，没有时传入空字符串",
+					"default":     "",
+				},
+			},
+			"required": []string{"original_content", "user_input", "full_context"},
+		},
+		Function: documentSummarize,
+	})
+
+	// 文书助手-润色
+	r.RegisterTool(&LocalTool{
+		Name:        "document_polish",
+		Description: "文书润色工具，对选中的文书内容进行润色优化，提升表达质量",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"original_content": map[string]interface{}{
+					"type":        "string",
+					"description": "需要润色的内容（划词内容）",
+				},
+				"user_input": map[string]interface{}{
+					"type":        "string",
+					"description": "用户输入的润色要求",
+				},
+				"full_context": map[string]interface{}{
+					"type":        "string",
+					"description": "文书全文内容",
+				},
+				"reference_content": map[string]interface{}{
+					"type":        "string",
+					"description": "参考信息，可以是搜索结果或PDF解析内容，没有时传入空字符串",
+					"default":     "",
+				},
+			},
+			"required": []string{"original_content", "user_input", "full_context"},
+		},
+		Function: documentPolish,
 	})
 }
 
@@ -561,7 +752,7 @@ func (r *LocalToolRegistry) registerTestTools() {
 	})
 }
 
-// 工具实现函数
+//################### 工具实现函数 ######################
 
 // getCurrentDate 获取当前日期
 func getCurrentDate(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
@@ -1351,26 +1542,35 @@ func resumeGlobalPolish(ctx context.Context, arguments map[string]interface{}, r
 
 // emailGenerate 邮件生成工具
 func emailGenerate(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
-	queryVal, ok := arguments["query"]
+	userInputVal, ok := arguments["user_input"]
 	if !ok {
-		return nil, fmt.Errorf("missing required parameter: query")
+		return nil, fmt.Errorf("missing required parameter: user_input")
 	}
 
-	query, ok := queryVal.(string)
+	userInput, ok := userInputVal.(string)
 	if !ok {
-		return nil, fmt.Errorf("query parameter must be a string")
+		return nil, fmt.Errorf("user_input parameter must be a string")
 	}
 
-	if query == "" {
-		return nil, fmt.Errorf("query cannot be empty")
+	if userInput == "" {
+		return nil, fmt.Errorf("user_input cannot be empty")
 	}
 
-	// 调用邮件生成API（流式）- 暂时使用简历生成的prompt_id作为示例
+	// 可选参数 reference_content，默认为空字符串
+	referenceContent := ""
+	if refVal, ok := arguments["reference_content"]; ok {
+		if ref, ok := refVal.(string); ok {
+			referenceContent = ref
+		}
+	}
+
+	// 调用邮件生成API（流式）
 	promptParam := map[string]interface{}{
-		"query": query,
+		"user_input":        userInput,
+		"reference_content": referenceContent,
 	}
 
-	result, err := callVoiceCloudAPI(ctx, "1960161889898242050", promptParam, resp)
+	result, err := callVoiceCloudAPI(ctx, "1978751460996456449", promptParam, resp)
 	if err != nil {
 		return nil, fmt.Errorf("email generate API call failed: %v", err)
 	}
@@ -1378,51 +1578,181 @@ func emailGenerate(ctx context.Context, arguments map[string]interface{}, resp c
 	return result, nil
 }
 
-// emailOptimize 邮件修改优化工具
-func emailOptimize(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
-	emailVal, ok := arguments["email"]
+// emailExpand 邮件扩写工具
+func emailExpand(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	originalContentVal, ok := arguments["original_content"]
 	if !ok {
-		return nil, fmt.Errorf("missing required parameter: email")
+		return nil, fmt.Errorf("missing required parameter: original_content")
 	}
 
-	requirementVal, ok := arguments["requirement"]
+	userInputVal, ok := arguments["user_input"]
 	if !ok {
-		return nil, fmt.Errorf("missing required parameter: requirement")
+		return nil, fmt.Errorf("missing required parameter: user_input")
 	}
 
-	email, ok := emailVal.(string)
+	fullContextVal, ok := arguments["full_context"]
 	if !ok {
-		return nil, fmt.Errorf("email parameter must be a string")
+		return nil, fmt.Errorf("missing required parameter: full_context")
 	}
 
-	requirement, ok := requirementVal.(string)
+	originalContent, ok := originalContentVal.(string)
 	if !ok {
-		return nil, fmt.Errorf("requirement parameter must be a string")
+		return nil, fmt.Errorf("original_content parameter must be a string")
 	}
 
-	// 可选参数 selected，默认为空字符串
-	selected := ""
-	if selectedVal, ok := arguments["selected"]; ok {
-		if s, ok := selectedVal.(string); ok {
-			selected = s
+	userInput, ok := userInputVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("user_input parameter must be a string")
+	}
+
+	fullContext, ok := fullContextVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("full_context parameter must be a string")
+	}
+
+	// 可选参数 reference_content，默认为空字符串
+	referenceContent := ""
+	if refVal, ok := arguments["reference_content"]; ok {
+		if ref, ok := refVal.(string); ok {
+			referenceContent = ref
 		}
 	}
 
-	if email == "" || requirement == "" {
-		return nil, fmt.Errorf("email and requirement cannot be empty")
+	if originalContent == "" || userInput == "" || fullContext == "" {
+		return nil, fmt.Errorf("original_content, user_input, and full_context cannot be empty")
 	}
 
-	// 调用邮件优化API（流式）- 暂时使用简历润色的prompt_id作为示例
+	// 调用邮件扩写API（流式）
 	promptParam := map[string]interface{}{
-		"resume":     email,      // 复用字段名
-		"underline":  selected,   // 复用字段名
-		"suggestion": requirement, // 复用字段名
-		"JD":         "",         // 空字符串
+		"original_content":  originalContent,
+		"user_input":        userInput,
+		"full_context":      fullContext,
+		"reference_content": referenceContent,
 	}
 
-	result, err := callVoiceCloudAPI(ctx, "1958702301919354881", promptParam, resp)
+	result, err := callVoiceCloudAPI(ctx, "1978751736499314689", promptParam, resp)
 	if err != nil {
-		return nil, fmt.Errorf("email optimize API call failed: %v", err)
+		return nil, fmt.Errorf("email expand API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// emailSummarize 邮件缩写工具
+func emailSummarize(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	originalContentVal, ok := arguments["original_content"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: original_content")
+	}
+
+	userInputVal, ok := arguments["user_input"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: user_input")
+	}
+
+	fullContextVal, ok := arguments["full_context"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: full_context")
+	}
+
+	originalContent, ok := originalContentVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("original_content parameter must be a string")
+	}
+
+	userInput, ok := userInputVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("user_input parameter must be a string")
+	}
+
+	fullContext, ok := fullContextVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("full_context parameter must be a string")
+	}
+
+	// 可选参数 reference_content，默认为空字符串
+	referenceContent := ""
+	if refVal, ok := arguments["reference_content"]; ok {
+		if ref, ok := refVal.(string); ok {
+			referenceContent = ref
+		}
+	}
+
+	if originalContent == "" || userInput == "" || fullContext == "" {
+		return nil, fmt.Errorf("original_content, user_input, and full_context cannot be empty")
+	}
+
+	// 调用邮件缩写API（流式）
+	promptParam := map[string]interface{}{
+		"original_content":  originalContent,
+		"user_input":        userInput,
+		"full_context":      fullContext,
+		"reference_content": referenceContent,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1978752202230636546", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("email summarize API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// emailPolish 邮件润色工具
+func emailPolish(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	originalContentVal, ok := arguments["original_content"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: original_content")
+	}
+
+	userInputVal, ok := arguments["user_input"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: user_input")
+	}
+
+	fullContextVal, ok := arguments["full_context"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: full_context")
+	}
+
+	originalContent, ok := originalContentVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("original_content parameter must be a string")
+	}
+
+	userInput, ok := userInputVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("user_input parameter must be a string")
+	}
+
+	fullContext, ok := fullContextVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("full_context parameter must be a string")
+	}
+
+	// 可选参数 reference_content，默认为空字符串
+	referenceContent := ""
+	if refVal, ok := arguments["reference_content"]; ok {
+		if ref, ok := refVal.(string); ok {
+			referenceContent = ref
+		}
+	}
+
+	if originalContent == "" || userInput == "" || fullContext == "" {
+		return nil, fmt.Errorf("original_content, user_input, and full_context cannot be empty")
+	}
+
+	// 调用邮件润色API（流式）
+	promptParam := map[string]interface{}{
+		"original_content":  originalContent,
+		"user_input":        userInput,
+		"full_context":      fullContext,
+		"reference_content": referenceContent,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1978752497941651458", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("email polish API call failed: %v", err)
 	}
 
 	return result, nil
@@ -1454,6 +1784,226 @@ func articleWrite(ctx context.Context, arguments map[string]interface{}, resp ch
 	result, err := callVoiceCloudAPI(ctx, "1960161889898242050", promptParam, resp)
 	if err != nil {
 		return nil, fmt.Errorf("article write API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// ========== 文书写作工具实现 ==========
+
+// documentGenerate 文书生成工具
+func documentGenerate(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	userInputVal, ok := arguments["user_input"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: user_input")
+	}
+
+	userInput, ok := userInputVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("user_input parameter must be a string")
+	}
+
+	if userInput == "" {
+		return nil, fmt.Errorf("user_input cannot be empty")
+	}
+
+	// 可选参数 reference_content，默认为空字符串
+	referenceContent := ""
+	if refVal, ok := arguments["reference_content"]; ok {
+		if ref, ok := refVal.(string); ok {
+			referenceContent = ref
+		}
+	}
+
+	// 调用文书生成API（流式）
+	promptParam := map[string]interface{}{
+		"user_input":        userInput,
+		"reference_content": referenceContent,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1978746258855731202", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("document generate API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// documentExpand 文书扩写工具
+func documentExpand(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	originalContentVal, ok := arguments["original_content"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: original_content")
+	}
+
+	userInputVal, ok := arguments["user_input"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: user_input")
+	}
+
+	fullContextVal, ok := arguments["full_context"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: full_context")
+	}
+
+	originalContent, ok := originalContentVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("original_content parameter must be a string")
+	}
+
+	userInput, ok := userInputVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("user_input parameter must be a string")
+	}
+
+	fullContext, ok := fullContextVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("full_context parameter must be a string")
+	}
+
+	// 可选参数 reference_content，默认为空字符串
+	referenceContent := ""
+	if refVal, ok := arguments["reference_content"]; ok {
+		if ref, ok := refVal.(string); ok {
+			referenceContent = ref
+		}
+	}
+
+	if originalContent == "" || userInput == "" || fullContext == "" {
+		return nil, fmt.Errorf("original_content, user_input, and full_context cannot be empty")
+	}
+
+	// 调用文书扩写API（流式）
+	promptParam := map[string]interface{}{
+		"original_content":  originalContent,
+		"user_input":        userInput,
+		"full_context":      fullContext,
+		"reference_content": referenceContent,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1978746738637971457", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("document expand API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// documentSummarize 文书缩写工具
+func documentSummarize(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	originalContentVal, ok := arguments["original_content"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: original_content")
+	}
+
+	userInputVal, ok := arguments["user_input"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: user_input")
+	}
+
+	fullContextVal, ok := arguments["full_context"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: full_context")
+	}
+
+	originalContent, ok := originalContentVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("original_content parameter must be a string")
+	}
+
+	userInput, ok := userInputVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("user_input parameter must be a string")
+	}
+
+	fullContext, ok := fullContextVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("full_context parameter must be a string")
+	}
+
+	// 可选参数 reference_content，默认为空字符串
+	referenceContent := ""
+	if refVal, ok := arguments["reference_content"]; ok {
+		if ref, ok := refVal.(string); ok {
+			referenceContent = ref
+		}
+	}
+
+	if originalContent == "" || userInput == "" || fullContext == "" {
+		return nil, fmt.Errorf("original_content, user_input, and full_context cannot be empty")
+	}
+
+	// 调用文书缩写API（流式）
+	promptParam := map[string]interface{}{
+		"original_content":  originalContent,
+		"user_input":        userInput,
+		"full_context":      fullContext,
+		"reference_content": referenceContent,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1978747188229611522", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("document summarize API call failed: %v", err)
+	}
+
+	return result, nil
+}
+
+// documentPolish 文书润色工具
+func documentPolish(ctx context.Context, arguments map[string]interface{}, resp chan<- *common.LLMResponse) (interface{}, error) {
+	originalContentVal, ok := arguments["original_content"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: original_content")
+	}
+
+	userInputVal, ok := arguments["user_input"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: user_input")
+	}
+
+	fullContextVal, ok := arguments["full_context"]
+	if !ok {
+		return nil, fmt.Errorf("missing required parameter: full_context")
+	}
+
+	originalContent, ok := originalContentVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("original_content parameter must be a string")
+	}
+
+	userInput, ok := userInputVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("user_input parameter must be a string")
+	}
+
+	fullContext, ok := fullContextVal.(string)
+	if !ok {
+		return nil, fmt.Errorf("full_context parameter must be a string")
+	}
+
+	// 可选参数 reference_content，默认为空字符串
+	referenceContent := ""
+	if refVal, ok := arguments["reference_content"]; ok {
+		if ref, ok := refVal.(string); ok {
+			referenceContent = ref
+		}
+	}
+
+	if originalContent == "" || userInput == "" || fullContext == "" {
+		return nil, fmt.Errorf("original_content, user_input, and full_context cannot be empty")
+	}
+
+	// 调用文书润色API（流式）
+	promptParam := map[string]interface{}{
+		"original_content":  originalContent,
+		"user_input":        userInput,
+		"full_context":      fullContext,
+		"reference_content": referenceContent,
+	}
+
+	result, err := callVoiceCloudAPI(ctx, "1978747411492413441", promptParam, resp)
+	if err != nil {
+		return nil, fmt.Errorf("document polish API call failed: %v", err)
 	}
 
 	return result, nil
